@@ -1685,7 +1685,8 @@ export default class App extends React.Component {
     // 記録した絵文字が降ってこない（何度かシャカに移動すると降る）不具合になっていた。
     // 実行画面から記録したら、実行中のデータはここで終わり（確認画面から戻るまでは残している）
     const fromRun = this.state.confirmOrigin === 'run';
-    if (fromRun) { try { localStorage.removeItem('kame_run'); } catch (e) { /* ignore */ } }
+    // 2026-12-01: ほかの端末にも「終わった」を送る（送っていなかったので、ほかの端末で実行中のまま残っていた）
+    if (fromRun) { try { localStorage.removeItem('kame_run'); } catch (e) { /* ignore */ } this.pushRun(null); }
     // 実行中にもう降らせたぶんは二重に降らせない（プラスは上から降らせない・回復はそのぶん減らす）。
     // 記録で時間を短くして回復が減ったら、降らせすぎて消したぶんを戻す
     let runRestore = 0;
