@@ -4239,7 +4239,7 @@ export default class App extends React.Component {
         if (!this.state.homeMotion && !this.state.gyroMode) this._settleT = setTimeout(() => this._maybeFreeze(), 2000);
       },
       liveTop: 150, // 時計の下
-      canAct: () => this.isShakaView() && this.state.dayOffset === 0 && !this.state.predictOpen,
+      canAct: () => this.isShakaView() && !this.state.predictOpen, // 2026-12-06: 今日以外の日のゲージでも動く
       onTapped: () => { if (this._desk) this.tapCharacter(); }, // 机の画面: なでると（タッチすると）ホームのひとことが変わる
     });
     if (this._dogAway && this._desk) this._dogRoam.away(true, true); // 実行中の画面に行っているあいだは、作り直してもいないまま
