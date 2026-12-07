@@ -199,7 +199,10 @@ export default function Record({ onDone, onClose }) {
       </div>
       {/* やるきーぬ＋ひとこと（やるきーぬはテキストウィンドウの上に立つ） */}
       <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', alignSelf: 'stretch', paddingBottom: 40 }}>
-        <div style={{ flex: 1, minHeight: 0, maxHeight: 380, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden' }}>{dogPic(380, 'idle', typeAct, 3)}</div>
+        {/* iPad の Safari では入れ子の flex の中で height:100% が効かず犬が0の大きさになるので、箱の中に絶対配置で置く */}
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, maxHeight: 380, alignSelf: 'stretch', overflow: 'hidden' }}>
+          <DogModel base="idle" act={typeAct} times={3} style={{ position: 'absolute', bottom: 0, left: '50%', transform: 'translateX(-50%)', height: '100%', maxHeight: 380 }} />
+        </div>
         <div className="dog-say" style={{ position: 'relative', left: 'auto', top: 'auto', maxWidth: 300 }}>
           <div className="dog-say-name">やるきーぬ</div>
           <div className="dog-say-text">{t.say}</div>
