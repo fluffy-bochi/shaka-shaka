@@ -25,6 +25,7 @@ const MICRO_SPEED = 0.25, MICRO_SPIN = 0.01, MICRO_DAMP = 0.5; // この速さ�
 const PILE_KEY = 'kame_sotsuten_pile', DATA_KEY = 'kame_sotsuten_data';
 const loadJSON = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
 const BUBBLE_KEEP = 3; // スマホのつぶやきの吹き出しは、このあと何回降ったら消すか（数字キー・投稿どちらも1回）
 /* ゲージの山のいちばん上にいる、やるきーぬのひとこと（順番に）。m はそのときのモーション（2回やって idle にもどる） */
 const DOG_LINES = [
@@ -83,6 +84,7 @@ const toggleFull = () => {
 export default function Interactive() {
   const boxRef = React.useRef(null);
   const sim = React.useRef(null);
+  const clearPileRef = React.useRef(() => {}); // 日付が変わったときにゲージを空にする（下の clearPile）
   const [count0, setCount] = React.useState(0);
   const [tab, setTab] = React.useState('gauge');
   const tabRef = React.useRef(tab); tabRef.current = tab;
@@ -238,9 +240,13 @@ export default function Interactive() {
     };
     s.moveDog = moveDog;
     // 山を保存（箱の大きさに対する割合で。回復の絵文字は残さない）
-    s.save = () => saveJSON(PILE_KEY, s.bodies.filter(b => !b.rec && !b.dead).map(b => ({ g: b.g, x: +(b.body.position.x / W).toFixed(4), y: +(b.body.position.y / H).toFixed(4), a: +b.body.angle.toFixed(3) })));
-    loadJSON(PILE_KEY, []).forEach(p => p && p.g && s.spawn(p.g, Math.min(W - r, Math.max(r, p.x * W)), p.y * H, p.a || 0, false));
-    const saveT = setInterval(s.save, 2000);
+    // 1日の始まり（0時）にゲージは空になる: 山といっしょに日付を保存し、ちがう日なら読みこまない・動いているあいだに日付が変わったら消す
+    s.day = todayKey();
+    s.save = () => saveJSON(PILE_KEY, { day: s.day, pile: s.bodies.filter(b => !b.rec && !b.dead).map(b => ({ g: b.g, x: +(b.body.position.x / W).toFixed(4), y: +(b.body.position.y / H).toFixed(4), a: +b.body.angle.toFixed(3) })) });
+    const saved = loadJSON(PILE_KEY, null);
+    const pile0 = saved && !Array.isArray(saved) && saved.day === s.day ? saved.pile || [] : []; // 前の形（日付なしの配列）は消す
+    pile0.forEach(p => p && p.g && s.spawn(p.g, Math.min(W - r, Math.max(r, p.x * W)), p.y * H, p.a || 0, false));
+    const saveT = setInterval(() => { if (todayKey() !== s.day) clearPileRef.current(); else s.save(); }, 2000);
     window.addEventListener('pagehide', s.save);
     const kill = (b) => { Matter.World.remove(engine.world, b.body); b.dead = true; b.el.style.transition = 'opacity .15s'; b.el.style.opacity = '0'; setTimeout(() => b.el.remove(), 200); };
     const step = (t) => {
@@ -372,11 +378,17 @@ export default function Interactive() {
     });
   }, []);
 
-  const clear = () => {
+  // ゲージ（絵文字の山）を空にする（リセット・日付が変わったとき）
+  const clearPile = () => {
     const s = sim.current; if (!s) return;
     s.bodies.forEach(b => { Matter.World.remove(s.engine.world, b.body); b.el.remove(); });
     s.bubbles.forEach(q => q.el.remove()); s.bubbles = [];
-    s.bodies = []; setCount(0); s.save();
+    s.bodies = []; setCount(0); s.day = todayKey(); s.save();
+  };
+  clearPileRef.current = clearPile;
+  const clear = () => {
+    const s = sim.current; if (!s) return;
+    clearPile();
     nfcWaitRef.current = []; setNfcN(0); nfcArmRef.current = 0;
     setMine([]); setLastRec(null); setHomeDate(null); setBookFav({}); setBookDiary({}); setPostSince(Date.now()); // 次の来場者のために今日の記録も消す（前のスマホの投稿も受け取らない）
   };
