@@ -313,6 +313,44 @@ export default function Bookshelf({ v }) {
 
   const selectDay = (d) => { setSelKey(d.dateStr); if (!land) setSheet(true); };
   const selectMonth = (mo) => { setSelMonYm(mo.ym); if (!land) setSheet(true); };
+  /* 卒展: コントローラーのスティック（↑↓←→）で本を1冊ずつ選ぶ。←→＝前後の日・↑↓＝縦の棚では1段（7日）上下。
+     日付順で絞り込みなしのときは月をまたいで動く（月の棚も切りかわる）。選んだ本が見えるように棚をスクロール */
+  const keyMoved = useRef(false);
+  const kfn = useRef(null);
+  kfn.current = (step) => {
+    if (isMonth) return;
+    if (sort === 'date' && flood === 'all' && !favFilter) {
+      const lo = (months[0] && months[0] < today.slice(0, 7) ? months[0] : today.slice(0, 7)) + '-01';
+      const hiYm = months.length && months[months.length - 1] > today.slice(0, 7) ? months[months.length - 1] : today.slice(0, 7);
+      const [hy, hm] = hiYm.split('-').map(Number), hi = hiYm + '-' + pad2(new Date(hy, hm, 0).getDate());
+      const d = strToDate(selKey); d.setDate(d.getDate() + step);
+      let k = dateToStr(d); if (k < lo) k = lo; if (k > hi) k = hi;
+      if (k === selKey) return;
+      keyMoved.current = true; setSelKey(k); setMonthYm(k.slice(0, 7));
+    } else {
+      if (!filtered.length) return;
+      const i = filtered.findIndex((x) => x.dateStr === selKey);
+      const j = i < 0 ? 0 : Math.max(0, Math.min(filtered.length - 1, i + step));
+      keyMoved.current = true; setSelKey(filtered[j].dateStr);
+    }
+  };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return; // 日記を書いているとき
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: land ? 0 : -7, ArrowDown: land ? 0 : 7 }[e.key];
+      if (!step) return;
+      e.preventDefault(); kfn.current(step);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [land]);
+  useEffect(() => {
+    if (!keyMoved.current) return;
+    keyMoved.current = false;
+    const box = land ? landRef.current : portRef.current;
+    const el = box && box.querySelector(`[data-date="${selKey}"]`);
+    if (el) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [selKey, monthYm, land]);
   // 「この日を見る／この月を見る」→ ホームでその日を開く
   const goDay = () => v.goBookDay(isMonth ? selMonYm + '-01' : selKey);
 
@@ -365,7 +403,7 @@ export default function Bookshelf({ v }) {
   const PortBook = ({ day }) => {
     const b = placeMain(day, GEO_PORT);
     return (
-      <div data-today={day.today ? '1' : undefined} onClick={() => selectDay(day)} style={{ position: 'relative', cursor: 'pointer', width: 41, height: 168, background: day.today ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.16)', border: day.today ? '2px solid #c4f000' : '1px solid rgba(27,27,24,.18)', borderRadius: '3px 3px 1px 1px', overflow: 'hidden', boxShadow: '0 3px 5px rgba(27,27,24,.1)' }}>
+      <div data-today={day.today ? '1' : undefined} data-date={day.dateStr} onClick={() => selectDay(day)} style={{ position: 'relative', cursor: 'pointer', width: 41, height: 168, background: day.today ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.16)', border: day.today ? '2px solid #c4f000' : '1px solid rgba(27,27,24,.18)', borderRadius: '3px 3px 1px 1px', overflow: 'hidden', boxShadow: '0 3px 5px rgba(27,27,24,.1)' }}>
         <Glass />
         <div style={{ position: 'absolute', top: 9, left: 0, right: 0, textAlign: 'center', fontFamily: MONO, fontSize: 8.5, fontWeight: 700, color: day.today ? '#5a7a00' : '#7a786f', letterSpacing: '-.02em', zIndex: 3 }}>{day.label}</div>
         <div style={{ position: 'absolute', top: 19, left: 0, right: 0, textAlign: 'center', fontSize: 8, fontWeight: day.today ? 700 : 500, color: day.today ? '#7a9a00' : '#a7a59b', zIndex: 3 }}>{day.wd}</div>
@@ -383,7 +421,7 @@ export default function Bookshelf({ v }) {
     const sp = split ? placeSplit(day, GEO_LAND) : null;
     const net = split ? null : placeNet(day);
     return (
-      <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer', paddingBottom: 16 }} onClick={() => selectDay(day)}>
+      <div data-date={day.dateStr} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer', paddingBottom: 16 }} onClick={() => selectDay(day)}>
         {/* 月曜の下: 週の番号（その週が始まっていれば、かわりに週間レポートの入口） */}
         {day.isMon && sort === 'date' && (day.dateStr <= today && v.openWeekReport
           ? <ReportTag mon={day.dateStr} style={{ position: 'absolute', bottom: 0, left: '50%', transform: 'translateX(-50%)', zIndex: 3 }} />
