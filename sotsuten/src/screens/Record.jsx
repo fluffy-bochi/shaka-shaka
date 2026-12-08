@@ -19,7 +19,7 @@ export const REC_CATS = CAT_PICK.map(([label, id]) => ({ label, items: (CATS.fin
 export const TYPES = [
   { id: 'yuttari', name: 'ゆったり', g: '🌿', color: '#c4f000', ink: '#2f3a00', mult: 1, say: 'おやすみ上手さん発見！' },
   { id: 'hodohodo', name: 'ほどほど', g: '☀️', color: '#f0c24b', ink: '#5a4300', mult: 1.5, say: 'がんばり上手さん発見！' },
-  { id: 'michimichi', name: 'みちみち', svg: '/chara/fireball.svg', color: '#ef4b3c', ink: '#fff', mult: 2, say: 'おつかれさまー！明日は絶対休みにすること！' },
+  { id: 'michimichi', name: 'みちみち', svg: '/chara/fireball.svg', color: '#ef4b3c', ink: '#fff', mult: 2, say: 'おつかれさまー！帰ったらボクといっしょにごろごろしよ！' },
 ];
 /* やるきーぬのモーション: 気分を選ぶと気分に合わせて・タイプはタイプに合わせて（まとめでもくり返す） */
 const MOOD_MOTION = ['sad', 'sad', 'nod', 'happy', 'happy'];
