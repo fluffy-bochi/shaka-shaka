@@ -1,6 +1,7 @@
 /* 卒展: ゲームコントローラー（任天堂の配置）で操作する。
    スティック＝カーソル（PetCursor.jsx の輪が動く・やるきーぬもなでられる）／A＝カーソルの場所をクリック／B＝戻る（Esc）／Y＝シャカシャカ（R）／十字キー＝↑↓←→。
    記録画面（行動選択）のあいだは、スティックも ↑↓←→ になり A＝決定（Enter）。
+   タイムライン（ホーム）のあいだは、スティックの上下で行をめくる（↑↓）。カーソルは動かさず、A も何もしない。
    ボタンの番号はブラウザの「standard」配置（位置で決まる: 下0・右1・左2・上3）→ 任天堂の A＝右・B＝下・Y＝左。
    キーやマウスの操作と同じ事件（keydown / pointermove / click）を作って送るので、画面の側は今までのキー操作のまま
    ESP32 の手作りコントローラー（Bluetooth キーボードとしてつなぐ）: W/A/S/D＝スティック（上/左/下/右・押している間カーソルが動く）／O＝A（クリック）
@@ -24,8 +25,8 @@ const clickable = (el) => {
   return false;
 };
 
-/* isRecord(): いま記録画面か／angle(): 画面を回している角度（度）。回していても、スティックを倒した向き＝見えている向きに動く */
-export function startGamepad({ isRecord, angle }) {
+/* isRecord(): いま記録画面か／isTimeline(): いまタイムライン（ホーム）か／angle(): 画面を回している角度（度）。回していても、スティックを倒した向き＝見えている向きに動く */
+export function startGamepad({ isRecord, isTimeline = () => false, angle }) {
   let raf = 0, last = 0, prev = {}, cur = null, rep = { dir: null, at: 0 };
   const held = {}, tap = {}; let heldAt = 0, kClick = false; // ESP32 のキー（押しているキー・押しはじめた時刻・O を押した）
   const codeOf = (e) => e.code || ({ w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', o: 'KeyO' })[(e.key || '').toLowerCase()];
@@ -82,7 +83,7 @@ export function startGamepad({ isRecord, angle }) {
     if (!gp && !keyStick && !kClick) return;
     const b = (i) => !!(gp && gp.buttons[i] && gp.buttons[i].pressed);
     const down = (i) => b(i) && !prev[i];
-    const rec = isRecord();
+    const rec = isRecord(), tl = !rec && isTimeline();
     // スティック（左。右スティックでもカーソルは動く）
     let lx = gp ? gp.axes[0] || 0 : 0, ly = gp ? gp.axes[1] || 0 : 0;
     const rx = gp ? gp.axes[2] || 0 : 0, ry = gp ? gp.axes[3] || 0 : 0;
@@ -97,17 +98,18 @@ export function startGamepad({ isRecord, angle }) {
     // ↑↓←→: 十字キー（いつでも）・記録画面ではスティックも
     let sx = (b(BTN.RIGHT) ? 1 : 0) - (b(BTN.LEFT) ? 1 : 0), sy = (b(BTN.DOWN) ? 1 : 0) - (b(BTN.UP) ? 1 : 0);
     if (!sx && !sy && rec && (mag > 0.5 || keyStick)) { sx = lx; sy = ly; }
+    if (!sx && !sy && tl && (mag > 0.5 || keyStick) && Math.abs(ly) >= Math.abs(lx)) sy = ly; // タイムラインは上下だけ
     const dir = (sx || sy) ? arrowOf(sx, sy) : null;
     if (dir !== rep.dir) { rep = { dir, at: now + REPEAT0 }; if (dir) key(dir); }
     else if (dir && now >= rep.at) { rep.at = now + REPEAT; key(dir); }
     // カーソル（記録画面いがい）
-    if (!rec && mag > DEAD) {
+    if (!rec && !tl && mag > DEAD) {
       const v = keyStick ? keySpeed : Math.pow((mag - DEAD) / (1 - DEAD), 2) * SPEED; // ゲームコントローラーは倒した量で
       const k = v * Math.min(innerWidth, innerHeight) * dt / mag;
       const [dx, dy] = toScreen(lx * k, ly * k);
       const p = pos(); move(p.x + dx, p.y + dy);
     }
-    if (down(BTN.A) || kClick) { if (rec) key('Enter'); else click(); }
+    if (down(BTN.A) || kClick) { if (rec) key('Enter'); else if (!tl) click(); }
     kClick = false;
     if (down(BTN.B)) key('Escape');
     if (down(BTN.Y)) key('r', 'KeyR');
