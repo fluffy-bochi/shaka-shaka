@@ -21,7 +21,7 @@ const MAP = {
   RIGHT: { key: 'd', code: 'KeyD' }, // IO25
 };
 const PORT = 81, RETRY_MS = 2000, LS = 'sotsuten_esp32';
-const RELOAD_IDS = ['B5', 'B4', 'B6'], RELOAD_MS = 2000; // 戻る＋決定＋ホームの2秒長押しで再読み込み
+const RELOAD_IDS = ['B2', 'B6', 'B3'], RELOAD_MS = 2000; // 記録の本棚＋タイムライン＋ゲージの2秒長押しで再読み込み（決定・戻るだと記録画面が開くなど入力されてしまうので使わない）
 
 const fire = (type, m) => window.dispatchEvent(new KeyboardEvent(type, { key: m.key, code: m.code, bubbles: true, cancelable: true }));
 
@@ -51,7 +51,7 @@ export function startEsp32() {
   document.body.appendChild(dot);
   const setOk = (ok) => { dot.style.background = ok ? '#2fb36d' : '#d9534f'; };
 
-  // 戻る（B5）＋決定（B4）＋ホーム（B6）を RELOAD_MS 同時に長押しすると、ページを再読み込み（積もった絵文字・記録は端末に残る）
+  // 記録の本棚（B2）＋タイムライン（B6）＋ゲージ（B3）を RELOAD_MS 同時に長押しすると、ページを再読み込み（積もった絵文字・記録は端末に残る）
   let reloadT = 0;
   const checkReload = () => {
     const all = RELOAD_IDS.every(k => held[k]);
