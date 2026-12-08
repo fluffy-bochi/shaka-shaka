@@ -12,6 +12,7 @@ import { TYPES } from './Record';
    座標は Figma の枠（402×874）の値に、画面に合わせた倍率 s をかけて置く */
 const INK = '#1b1b18';
 const TYPE_MOTION = { yuttari: 'relax', hodohodo: 'happy', michimichi: 'sad' };
+const TYPE_BG = { yuttari: '#eef7cc', hodohodo: '#fbefc8', michimichi: '#fcd9d4' }; // ランキングの背景＝その日のがんばりタイプ1位の色をうすく
 const WDS = ['日', '月', '火', '水', '木', '金', '土'];
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -87,10 +88,10 @@ export default function ShelfEx({ entries, wake }) {
   const top = types[0] && types[0].pct > 0 ? types[0].t : null;
   const motion = top ? TYPE_MOTION[top.id] : 'idle';
 
-  // 画面に合わせる倍率（Figma の y=195〜808 が入るように）
-  const s = Math.min(W / 402, H / 640);
+  // 画面に合わせる倍率（見出し＋Figma の y=195〜808 が入るように）
+  const s = Math.min(W / 402, H / 690);
   const u = (v) => v * s;
-  const oy = (H - 613 * s) / 2 - 195 * s, ox = (W - 402 * s) / 2;
+  const oy = (H - 658 * s) / 2 - 150 * s, ox = (W - 402 * s) / 2;
   const box = (x, y, w, h) => ({ position: 'absolute', left: ox + u(x), top: oy + u(y), width: u(w), height: u(h) });
 
   const dt = strToDate(sel);
@@ -121,6 +122,7 @@ export default function ShelfEx({ entries, wake }) {
   return (
     <div ref={ref} style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', background: '#f7f4ec' }}>
       {W > 0 && <>
+      <div style={{ position: 'absolute', left: ox + u(18), top: oy + u(152), fontSize: u(22), fontWeight: 900, color: INK }}>記録の本棚</div>
       {side(shiftDate(sel, -1), 18)}
       {side(shiftDate(sel, 1), 346)}
 
@@ -139,9 +141,10 @@ export default function ShelfEx({ entries, wake }) {
       {sel < today && <div style={{ ...box(324, 330, 16, 30), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Material Symbols Rounded', fontSize: u(20), color: INK }}>chevron_right</div>}
 
       {/* ランキング */}
-      <div style={{ ...box(18, 516, 361, 211), background: '#ffe0e3', borderRadius: u(24) }}>
-        <div style={{ position: 'absolute', left: u(22), top: u(14), fontSize: u(15), fontWeight: 900, color: INK }}>がんばりタイプ</div>
-        <div style={{ position: 'absolute', left: u(18), right: u(18), top: u(38), display: 'flex', gap: u(6) }}>
+      <div style={{ ...box(18, 516, 361, 211), background: top ? TYPE_BG[top.id] : '#efece3', borderRadius: u(24), transition: 'background .3s' }}>
+        <div style={{ position: 'absolute', left: u(20), top: u(12), fontSize: u(16), fontWeight: 900, color: INK }}>{dt.getMonth() + 1}月{dt.getDate()}日のランキング</div>
+        <div style={{ position: 'absolute', left: u(22), top: u(38), fontSize: u(11), fontWeight: 800, color: '#55554e' }}>がんばりタイプ</div>
+        <div style={{ position: 'absolute', left: u(18), right: u(18), top: u(54), display: 'flex', gap: u(6) }}>
           {types.length ? types.map((x, i) => (
             <div key={x.t.id} style={{ flex: 1, display: 'flex', alignItems: 'center', gap: u(3), background: i === 0 ? x.t.color : 'rgba(255,255,255,.75)', color: i === 0 ? x.t.ink : INK, borderRadius: 999, padding: `${u(5)}px ${u(7)}px` }}>
               <span style={{ fontSize: u(9), fontWeight: 900, whiteSpace: 'nowrap', flex: '0 0 auto' }}>{i + 1}位</span>
@@ -150,8 +153,8 @@ export default function ShelfEx({ entries, wake }) {
             </div>
           )) : <div style={{ fontSize: u(12), color: '#8a8a82', padding: `${u(5)}px ${u(4)}px` }}>まだ記録なし</div>}
         </div>
-        <div style={{ position: 'absolute', left: u(22), top: u(86), fontSize: u(15), fontWeight: 900, color: INK }}>多かった行動</div>
-        <div style={{ position: 'absolute', left: u(18), width: u(170), top: u(110), display: 'flex', flexDirection: 'column', gap: u(5) }}>
+        <div style={{ position: 'absolute', left: u(22), top: u(92), fontSize: u(11), fontWeight: 800, color: '#55554e' }}>多かった行動</div>
+        <div style={{ position: 'absolute', left: u(18), width: u(170), top: u(108), display: 'flex', flexDirection: 'column', gap: u(5) }}>
           {acts.length ? acts.map((a, i) => (
             <div key={a.name} style={{ display: 'flex', alignItems: 'center', gap: u(6), background: 'rgba(255,255,255,.75)', borderRadius: u(10), padding: `${u(3)}px ${u(8)}px` }}>
               <span style={{ fontSize: u(10), fontWeight: 900, width: u(18) }}>{i + 1}位</span>
@@ -164,7 +167,7 @@ export default function ShelfEx({ entries, wake }) {
       </div>
 
       {/* やるきーぬ: がんばりタイプ1位で表情を変える */}
-      <div style={{ ...box(211, 597, 163, 211), background: '#fbffe3', borderRadius: u(24), overflow: 'hidden', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', boxShadow: `0 ${u(4)}px ${u(12)}px rgba(27,27,24,.1)` }}>
+      <div style={{ ...box(211, 597, 163, 211), display: 'flex', alignItems: 'flex-end', justifyContent: 'center', pointerEvents: 'none' }}>
         <DogModel base={motion} style={{ height: u(196) }} />
       </div>
       </>}
