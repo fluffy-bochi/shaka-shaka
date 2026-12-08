@@ -78,7 +78,7 @@ export function sampleFor(dateStrs) {
     Object.entries(s.fav || {}).forEach(([d, v]) => { if (d < today) out.fav[d] = v; });
     (s.collected || []).forEach(c => { if (c.ts && dateToStr(new Date(c.ts)) < today) out.collected.push(c); });
     Object.entries(s.balanceByDay || {}).forEach(([d, v]) => { if (d < today) out.balance[d] = v; });
-    Object.entries(s.wakeByDay || {}).forEach(([d, w]) => { if (d < today) out.wake[d] = { date: d, ts: hmToTsOn(d, '00:00') + w.min * 60000, cond: w.cond, mood: w.mood }; });
+    Object.entries(s.wakeByDay || {}).forEach(([d, w]) => { if (d < today) out.wake[d] = { date: d, ts: hmToTsOn(d, '00:00') + w.min * 60000, cond: w.cond, mood: w.mood, fatigue: w.fatigue }; });
   });
   return out;
 }
