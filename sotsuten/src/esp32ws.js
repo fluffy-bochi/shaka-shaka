@@ -5,22 +5,23 @@
      UP・DOWN・LEFT・RIGHT＝W・S・A・D（カーソル。記録画面では ↑↓←→）
    つなぐ先: ?esp32=192.168.4.1 で開くと使いはじめる（端末に覚える）。?esp32=off でやめる。ESP32 から配信されたページなら自動。
    https のページからは ws:// につなげない（混在コンテンツ）ので、http で配信すること。
-   ESP32 のスケッチ: ~/Documents/4th/卒業研究/展示/工作/esp32_input_test/
+   ESP32 のスケッチ: ~/Documents/4th/卒業研究/展示/工作/esp32_sotsuten/（ピンの割り当てはスケッチ側）
    実機なしの確認: 開発ツールのコンソールで esp32.down('B1') / esp32.up('B1') */
 
 const MAP = {
   B1: { key: 'r', code: 'KeyR' }, // IO4
-  B2: { key: 'b', code: 'KeyB' }, // IO25 本棚
-  B3: { key: 'g', code: 'KeyG' }, // IO26 ゲージ
-  B4: { key: 'Enter', code: 'Enter' }, // IO27
+  B2: { key: 'b', code: 'KeyB' }, // IO19 本棚
+  B3: { key: 'g', code: 'KeyG' }, // IO17 ゲージ
+  B4: { key: 'Enter', code: 'Enter' }, // IO16
   B5: { key: 'Escape', code: 'Escape' }, // IO32 戻る
-  B6: { key: 'h', code: 'KeyH' }, // IO33 ホーム
-  UP: { key: 'w', code: 'KeyW' },
-  DOWN: { key: 's', code: 'KeyS' },
-  LEFT: { key: 'a', code: 'KeyA' },
-  RIGHT: { key: 'd', code: 'KeyD' },
+  B6: { key: 'h', code: 'KeyH' }, // IO18 ホーム
+  UP: { key: 'w', code: 'KeyW' }, // IO14（IO26 が使えなくなったため）
+  DOWN: { key: 's', code: 'KeyS' }, // IO33
+  LEFT: { key: 'a', code: 'KeyA' }, // IO27
+  RIGHT: { key: 'd', code: 'KeyD' }, // IO25
 };
 const PORT = 81, RETRY_MS = 2000, LS = 'sotsuten_esp32';
+const RELOAD_IDS = ['B5', 'B4', 'B6'], RELOAD_MS = 2000; // 戻る＋決定＋ホームの2秒長押しで再読み込み
 
 const fire = (type, m) => window.dispatchEvent(new KeyboardEvent(type, { key: m.key, code: m.code, bubbles: true, cancelable: true }));
 
@@ -50,13 +51,20 @@ export function startEsp32() {
   document.body.appendChild(dot);
   const setOk = (ok) => { dot.style.background = ok ? '#2fb36d' : '#d9534f'; };
 
+  // 戻る（B5）＋決定（B4）＋ホーム（B6）を RELOAD_MS 同時に長押しすると、ページを再読み込み（積もった絵文字・記録は端末に残る）
+  let reloadT = 0;
+  const checkReload = () => {
+    const all = RELOAD_IDS.every(k => held[k]);
+    if (all && !reloadT) reloadT = setTimeout(() => location.reload(), RELOAD_MS);
+    else if (!all && reloadT) { clearTimeout(reloadT); reloadT = 0; }
+  };
   const down = (id) => {
     const m = MAP[id]; if (!m || held[id]) return; // up が来るまでの2回目の down は無視
-    held[id] = true; fire('keydown', m);
+    held[id] = true; fire('keydown', m); checkReload();
   };
   const up = (id) => {
     const m = MAP[id]; if (!m || !held[id]) return;
-    held[id] = false; fire('keyup', m);
+    held[id] = false; fire('keyup', m); checkReload();
   };
   const releaseAll = () => Object.keys(held).forEach(up);
 
