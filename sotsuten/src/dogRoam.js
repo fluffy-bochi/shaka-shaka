@@ -35,7 +35,9 @@ export function createDogRoam({ box, engine, W, H, r, dogH, pile, glyphs = () =>
   const t0 = performance.now();
   const st = { x: W / 2, y: H, ready: false, rot: 0, spin: 0, jy: 0, jv: 0, dig: 0, face: 0, act: null, last: t0, next: t0 + 2500, off: false, offAt: 0, live: null, buried: false, wakeAt: 0, px: null, py: null };
   // 犬の体（角の丸い四角・回転の中心＝絵の 50% 58%）。山がおちつくまで少し待ってから入れる（いきなり重なって絵文字がはじけないように）
-  const BW = dogW * 0.56, BH = dogH * 0.82, PIV = 0.42; // 体の幅・高さ・回転の中心（足もとから）
+  const BW = dogW * 0.56, PIV = 0.42; // 体の幅・回転の中心（足もとから）
+  // 当たり判定の足もとは絵の足より少し上（足もとの絵文字にめりこんで押し続けない＝ぷるぷるしない）。頭の高さはそのまま
+  const LIFT = r * 0.35, BH = dogH * 0.82 - LIFT, BODY_UP = dogH * PIV + LIFT / 2; // BODY_UP: 足もとから体の中心まで
   const body = Matter.Bodies.rectangle(W / 2, H, BW, BH, { isStatic: true, chamfer: { radius: BW * 0.45 }, friction: 0.4, label: 'dog' });
   let inWorld = false;
   const bodies = () => pile().filter(b => b && !b.isStatic);
@@ -303,10 +305,14 @@ export function createDogRoam({ box, engine, W, H, r, dogH, pile, glyphs = () =>
     // ジャンプ（シャカで飛ばされたとき）
     if (st.jy < 0 || st.jv) { st.jv += 2600 * dt; st.jy += st.jv * dt; st.rot += st.spin * dt; if (st.jy >= 0) { st.jy = 0; st.jv = 0; st.act = { k: 'rollEnd', after: st.after }; st.after = null; } }
     // 高さ: 足もとの山の上。ゆっくり追いかける（山のゆれでガタつかない）
+    // 立ち止まっている（こっちを向いている・なでられている・寝ているなど）ときは、足もとが少し動いただけでは追いかけない。
+    // 追いかけると体が足もとの絵文字を押す→絵文字が動く→高さが変わる、をくり返してぷるぷるするため
     if (!(st.act && st.act.k === 'dig')) {
       const ty = dogSurf();
-      if (!st.ready) { st.y = ty; st.ready = true; }
-      else st.y += (ty - st.y) * Math.min(1, dt * 7);
+      const k = st.act && st.act.k, walking = !st.off && !st.petting && (k === 'walk' || k === 'climb' || k === 'roll' || k === 'rollEnd' || k === 'jump' || (k === 'throw' && st.act.phase === 'go'));
+      if (!st.ready) { st.y = ty; st.ready = true; st.follow = false; }
+      else if (walking || Math.abs(ty - st.y) > r * 0.6) st.follow = true; // 歩いている・山が大きく変わった（シャカ・寝て消えた）ら合わせる
+      if (st.follow) { st.y += (ty - st.y) * Math.min(1, dt * 7); if (!walking && Math.abs(ty - st.y) < 0.5) st.follow = false; }
     }
     st.rollY = rollY;
     return place();
@@ -317,11 +323,11 @@ export function createDogRoam({ box, engine, W, H, r, dogH, pile, glyphs = () =>
     el.style.transform = `translate(${x - dogW / 2}px, ${y - dogH}px)` + (st.rot ? ` rotate(${st.rot}rad)` : '');
     // 物理の体も同じ場所へ。動いたら近くの眠っている絵文字を起こす（起こさないと押しのけられない）
     const now = performance.now();
-    if (!inWorld && st.ready && now - t0 > 1200) { Matter.Body.setPosition(body, { x, y: y - dogH * PIV }); Matter.World.add(engine.world, body); inWorld = true; }
+    if (!inWorld && st.ready && now - t0 > 1200) { Matter.Body.setPosition(body, { x, y: y - BODY_UP }); Matter.World.add(engine.world, body); inWorld = true; }
     if (inWorld) {
       const moved = st.px == null || Math.abs(x - st.px) + Math.abs(y - st.py) > 0.3 || Math.abs(st.rot - body.angle) > 0.01;
       if (moved) {
-        Matter.Body.setPosition(body, { x, y: y - dogH * PIV }); Matter.Body.setAngle(body, st.rot);
+        Matter.Body.setPosition(body, { x, y: y - BODY_UP }); Matter.Body.setAngle(body, st.rot);
         st.px = x; st.py = y;
         const R2 = (dogH * 0.7) ** 2;
         for (const b of bodies()) if (b.isSleeping && (b.position.x - x) ** 2 + (b.position.y - y + dogH * PIV) ** 2 < R2) Matter.Sleeping.set(b, false);
