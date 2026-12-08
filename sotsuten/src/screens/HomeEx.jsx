@@ -55,7 +55,12 @@ export default function HomeEx({ v }) {
       </div>
       <div style={{ marginTop: 18 }}>{chev(-1, top > 0, up)}</div>
       {/* 投稿の行（本体の投稿の見た目をそのまま拡大） */}
-      <div style={{ borderTop: '3px solid #1b1b18' }}>
+      <div style={{ position: 'relative', borderTop: '3px solid #1b1b18' }}>
+        {posts.length > ROWS && ( /* 左のスクロールバー（いまどのあたりを見ているか） */
+          <div style={{ position: 'absolute', left: 14, top: 14, bottom: 14, width: 10, borderRadius: 5, background: 'rgba(27,27,24,.12)', zIndex: 1, pointerEvents: 'none' }}>
+            <div style={{ position: 'absolute', left: 0, right: 0, top: (top / posts.length * 100) + '%', height: (ROWS / posts.length * 100) + '%', borderRadius: 5, background: '#1b1b18', transition: 'top .15s' }} />
+          </div>
+        )}
         {shown.map((p, i) => (
           <div key={p ? p.key : 'empty' + i} style={{ height: ROW_H, borderBottom: '3px solid #1b1b18', overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
             {p && <div style={{ width: '100%', zoom: POST_ZOOM }}><Post p={{ ...p, past: false, onMenu: undefined, noBorder: true }} /></div>}
