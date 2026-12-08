@@ -524,9 +524,9 @@ export default function Interactive() {
   const navLabel = Math.round(Math.max(10, Math.min(22, footH * (pc ? 0.09 : 0.2))));
   const footer = (
     <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'stretch', background: '#fff', borderTop: '1px solid #efece3', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
-      {[['book', 'auto_stories', '記録の本棚', 'B'], ['home', 'home', 'タイムライン', 'H'], ['gauge', 'blur_on', 'ゲージ', 'G']].map(([id, ic, n, key]) => { const on = tab === id; return (
-        <div key={ic} onClick={() => setTab(id)} style={{ cursor: 'pointer', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: navLabel * 0.4, fontSize: navLabel, fontWeight: 700, color: on ? '#1b1b18' : '#8a8a82' }}>
-          <span style={ms(on ? 1 : 0, navIcon)}>{ic}</span><span>{n}{pc && <span style={{ marginLeft: '0.4em', fontFamily: "'Space Mono',monospace", fontWeight: 700, color: '#8a8a82' }}>{key}</span>}</span>
+      {[['book', 'auto_stories', '記録の本棚', 'B', '#c4f000', '#2f3a00'], ['home', 'home', 'タイムライン', 'H', '#1b1b18', '#fff'], ['gauge', 'blur_on', 'ゲージ', 'G', '#f0c24b', '#5a4300']].map(([id, ic, n, key, bg, ink]) => { const on = tab === id; return (
+        <div key={ic} onClick={() => setTab(id)} style={{ cursor: 'pointer', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: navLabel * 0.4, fontSize: navLabel, fontWeight: 700, background: on ? bg : 'transparent', color: on ? ink : '#8a8a82' }}>
+          <span style={ms(on ? 1 : 0, navIcon)}>{ic}</span><span>{n}{pc && <span style={{ marginLeft: '0.4em', fontFamily: "'Space Mono',monospace", fontWeight: 700, color: on ? ink : '#8a8a82', opacity: on ? 0.7 : 1 }}>{key}</span>}</span>
         </div>
       ); })}
     </div>
