@@ -420,7 +420,7 @@ export default function Interactive() {
   }, [shake]);
   // コントローラー（gamepad.js）: スティック＝カーソル・A＝決定・B＝戻る・Y＝シャカシャカ
   const angleRef = React.useRef(0); angleRef.current = angle;
-  React.useEffect(() => startGamepad({ isRecord: () => tabRef.current === 'record', isTimeline: () => tabRef.current === 'home', angle: () => angleRef.current }), []);
+  React.useEffect(() => startGamepad({ isRecord: () => tabRef.current === 'record', stickMode: () => ({ home: 'timeline', book: 'shelf' })[tabRef.current] || null, angle: () => angleRef.current }), []);
   React.useEffect(() => startEsp32(), []); // ESP32（Wi-Fi）のボタン: B1＝R・B4＝Enter・上下左右＝カーソル（esp32ws.js）
 
   /* ---- ホーム・本棚（本体の画面をそのまま使う）に渡す値 ---- */
