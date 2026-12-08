@@ -88,11 +88,18 @@ export default function ShelfEx({ entries, wake }) {
   const top = types[0] && types[0].pct > 0 ? types[0].t : null;
   const motion = top ? TYPE_MOTION[top.id] : 'idle';
 
-  // 画面に合わせる倍率（見出し＋Figma の y=195〜808 が入るように）
+  /* 配置: 横は画面の端まで使う（左右に余白を作らない）。文字や角の丸みは倍率 s で */
   const s = Math.min(W / 402, H / 690);
   const u = (v) => v * s;
-  const oy = (H - 658 * s) / 2 - 150 * s, ox = (W - 402 * s) / 2;
-  const box = (x, y, w, h) => ({ position: 'absolute', left: ox + u(x), top: oy + u(y), width: u(w), height: u(h) });
+  const M = u(14);                                   // 画面の端からの少しだけのすき間
+  const titleTop = u(14), bookTop = titleTop + u(42);
+  const dogW = u(170), dogH = u(220), dogBottom = u(4);
+  const rankH = u(205), rankTop = H - dogBottom - u(70) - rankH;
+  const bookH = rankTop - u(18) - bookTop;
+  const cw = Math.min(W * 0.44, bookH * 0.9), cx = (W - cw) / 2; // まん中の本
+  const bw = u(46), gap = u(12);                     // 左右の本の幅とすき間
+  const nSide = Math.ceil((cx - gap) / (bw + gap));  // 画面の端まで並ぶ冊数（端は切れてよい）
+  const abs = (x, y, w, h) => ({ position: 'absolute', left: x, top: y, width: w, height: h });
 
   const dt = strToDate(sel);
   const glass = {
@@ -100,75 +107,76 @@ export default function ShelfEx({ entries, wake }) {
     boxShadow: `0 ${u(3)}px ${u(6)}px rgba(27,27,24,.12), inset -${u(4)}px 0 ${u(6)}px rgba(27,27,24,.06), inset ${u(2)}px 0 0 rgba(255,255,255,.6)`,
   };
 
-  /* 左右の本（本体の本棚の縦の本と同じ: 寝るまえの量を1/10で1列） */
-  const side = (d, x) => {
-    if (d < lo || d > today) return <div style={{ ...box(x, 195, 42, 299), borderRadius: u(6), border: '1px dashed rgba(27,27,24,.15)' }} />;
+  /* 左右の本（本体の本棚の縦の本と同じ: 寝るまえの量を1/10で1列）。k: まん中から何冊目（マイナスは左） */
+  const side = (k) => {
+    const d = shiftDate(sel, k), x = k < 0 ? cx - (-k) * (bw + gap) : cx + cw + gap + (k - 1) * (bw + gap);
+    if (d < lo || d > today) return <div key={k} style={{ ...abs(x, bookTop, bw, bookH), borderRadius: u(6), border: '1px dashed rgba(27,27,24,.15)' }} />;
     const b = buildDay(entries, d), x0 = strToDate(d);
-    const pts = placeMain(b, { x0: 11, jx: 8, pitch: 21, rot: 13, y0: 8 }).solid;
+    const pitch = Math.min(u(30), (bookH - u(80)) / 10);
+    const pts = placeMain(b, { x0: 0, jx: 8, pitch: 100, rot: 13, y0: 0 }).solid;
     return (
-      <div style={{ ...box(x, 195, 42, 299), ...glass, opacity: 0.85 }}>
-        <div style={{ position: 'absolute', top: u(24), left: 0, right: 0, textAlign: 'center', fontFamily: "'Space Mono',monospace", fontSize: u(11), fontWeight: 700, color: '#7a786f', lineHeight: 1.25 }}>{(x0.getMonth() + 1) + '/' + x0.getDate()}<br />（{WDS[x0.getDay()]}）</div>
+      <div key={k} style={{ ...abs(x, bookTop, bw, bookH), ...glass, opacity: Math.max(0.45, 0.9 - (Math.abs(k) - 1) * 0.15) }}>
+        <div style={{ position: 'absolute', top: u(18), left: 0, right: 0, textAlign: 'center', fontFamily: "'Space Mono',monospace", fontSize: u(11), fontWeight: 700, color: '#7a786f', lineHeight: 1.25 }}>{(x0.getMonth() + 1) + '/' + x0.getDate()}<br />（{WDS[x0.getDay()]}）</div>
         {pts.map((p, i) => (
-          <div key={i} style={{ position: 'absolute', left: u(p.x - 1), bottom: u(p.bottom), width: u(22), display: 'flex', justifyContent: 'center', transform: `rotate(${p.rot}deg)` }}><Emo e={p.e} size={u(20)} /></div>
+          <div key={i} style={{ position: 'absolute', left: bw / 2 - u(13) + u(p.x * 0.6), bottom: u(8) + p.bottom / 100 * pitch, width: u(26), display: 'flex', justifyContent: 'center', transform: `rotate(${p.rot}deg)` }}><Emo e={p.e} size={u(24)} /></div>
         ))}
       </div>
     );
   };
+  const sides = [];
+  for (let k = 1; k <= nSide; k++) { sides.push(side(-k)); sides.push(side(k)); }
 
-  const all = day.fatSolid;
-  const PW = 242 - 20, PH = 299 - 80;
-  const pile = bigPile(all, u(PW), u(PH), seedOf(sel));
+  const pile = bigPile(day.fatSolid, cw - u(24), bookH - u(84), seedOf(sel));
+  const chev = (x, name) => <div style={{ ...abs(x, bookTop + bookH / 2 - u(15), gap, u(30)), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Material Symbols Rounded', fontSize: u(20), color: INK }}>{name}</div>;
 
   return (
     <div ref={ref} style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', background: '#f7f4ec' }}>
       {W > 0 && <>
-      <div style={{ position: 'absolute', left: ox + u(18), top: oy + u(152), fontSize: u(22), fontWeight: 900, color: INK }}>記録の本棚</div>
-      {side(shiftDate(sel, -1), 18)}
-      {side(shiftDate(sel, 1), 346)}
+      <div style={{ position: 'absolute', left: M + u(4), top: titleTop, fontSize: u(22), fontWeight: 900, color: INK }}>記録の本棚</div>
+      {sides}
 
       {/* まん中: その日に積もった絵文字ぜんぶ */}
-      <div style={{ ...box(80, 195, 242, 299), ...glass, border: `${u(2)}px solid ${sel === today ? '#c4f000' : '#ff5fa2'}` }}>
-        <div style={{ position: 'absolute', top: u(28), left: 0, right: 0, textAlign: 'center', fontSize: u(22), fontWeight: 800, color: INK }}>{dt.getMonth() + 1}月{dt.getDate()}日（{WDS[dt.getDay()]}）</div>
-        <div style={{ position: 'absolute', top: u(58), left: 0, right: 0, textAlign: 'center', fontFamily: "'Space Mono',monospace", fontSize: u(11), fontWeight: 700, color: '#8a8a82' }}>{sel === today ? '今日・' : ''}{all.length}こ</div>
-        <div style={{ position: 'absolute', left: u(10), right: u(10), bottom: u(8), height: u(PH) }}>
+      <div style={{ ...abs(cx, bookTop, cw, bookH), ...glass, border: `${u(2)}px solid ${sel === today ? '#c4f000' : '#ff5fa2'}` }}>
+        <div style={{ position: 'absolute', top: u(26), left: 0, right: 0, textAlign: 'center', fontSize: u(22), fontWeight: 800, color: INK }}>{dt.getMonth() + 1}月{dt.getDate()}日（{WDS[dt.getDay()]}）</div>
+        <div style={{ position: 'absolute', left: u(12), right: u(12), bottom: u(8), height: bookH - u(84) }}>
           {pile.pts.map((p, i) => (
             <div key={i} style={{ position: 'absolute', left: p.x, bottom: p.y, width: pile.size, height: pile.size, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `rotate(${p.rot}deg)`, filter: 'drop-shadow(0 1px 1px rgba(27,27,24,.15))' }}><Emo e={p.e} size={pile.size} /></div>
           ))}
         </div>
       </div>
       {/* 左右に動かせる目印 */}
-      {sel > lo && <div style={{ ...box(62, 330, 16, 30), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Material Symbols Rounded', fontSize: u(20), color: INK }}>chevron_left</div>}
-      {sel < today && <div style={{ ...box(324, 330, 16, 30), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Material Symbols Rounded', fontSize: u(20), color: INK }}>chevron_right</div>}
+      {sel > lo && chev(cx - gap, 'chevron_left')}
+      {sel < today && chev(cx + cw, 'chevron_right')}
 
-      {/* ランキング */}
-      <div style={{ ...box(18, 516, 361, 211), background: top ? TYPE_BG[top.id] : '#efece3', borderRadius: u(24), transition: 'background .3s' }}>
+      {/* ランキング（背景＝その日のがんばりタイプ1位の色をうすく） */}
+      <div style={{ ...abs(M, rankTop, W - M * 2, rankH), background: top ? TYPE_BG[top.id] : '#efece3', borderRadius: u(24), transition: 'background .3s' }}>
         <div style={{ position: 'absolute', left: u(20), top: u(12), fontSize: u(16), fontWeight: 900, color: INK }}>{dt.getMonth() + 1}月{dt.getDate()}日のランキング</div>
         <div style={{ position: 'absolute', left: u(22), top: u(38), fontSize: u(11), fontWeight: 800, color: '#55554e' }}>がんばりタイプ</div>
-        <div style={{ position: 'absolute', left: u(18), right: u(18), top: u(54), display: 'flex', gap: u(6) }}>
+        <div style={{ position: 'absolute', left: u(18), right: u(18), top: u(54), display: 'flex', gap: u(8) }}>
           {types.length ? types.map((x, i) => (
-            <div key={x.t.id} style={{ flex: 1, display: 'flex', alignItems: 'center', gap: u(3), background: i === 0 ? x.t.color : 'rgba(255,255,255,.75)', color: i === 0 ? x.t.ink : INK, borderRadius: 999, padding: `${u(5)}px ${u(7)}px` }}>
-              <span style={{ fontSize: u(9), fontWeight: 900, whiteSpace: 'nowrap', flex: '0 0 auto' }}>{i + 1}位</span>
-              <span style={{ fontSize: u(11.5), fontWeight: 900, flex: 1, whiteSpace: 'nowrap' }}>{x.t.name}</span>
-              <span style={{ fontFamily: "'Space Mono',monospace", fontSize: u(10), fontWeight: 700 }}>{x.pct}%</span>
+            <div key={x.t.id} style={{ flex: 1, display: 'flex', alignItems: 'center', gap: u(4), background: i === 0 ? x.t.color : 'rgba(255,255,255,.75)', color: i === 0 ? x.t.ink : INK, borderRadius: 999, padding: `${u(5)}px ${u(10)}px` }}>
+              <span style={{ fontSize: u(10), fontWeight: 900, whiteSpace: 'nowrap', flex: '0 0 auto' }}>{i + 1}位</span>
+              <span style={{ fontSize: u(12.5), fontWeight: 900, flex: 1, whiteSpace: 'nowrap' }}>{x.t.name}</span>
+              <span style={{ fontFamily: "'Space Mono',monospace", fontSize: u(10.5), fontWeight: 700 }}>{x.pct}%</span>
             </div>
           )) : <div style={{ fontSize: u(12), color: '#8a8a82', padding: `${u(5)}px ${u(4)}px` }}>まだ記録なし</div>}
         </div>
         <div style={{ position: 'absolute', left: u(22), top: u(92), fontSize: u(11), fontWeight: 800, color: '#55554e' }}>多かった行動</div>
-        <div style={{ position: 'absolute', left: u(18), width: u(170), top: u(108), display: 'flex', flexDirection: 'column', gap: u(5) }}>
+        <div style={{ position: 'absolute', left: u(18), width: W - M * 2 - dogW - u(30), top: u(108), display: 'flex', flexDirection: 'column', gap: u(5) }}>
           {acts.length ? acts.map((a, i) => (
-            <div key={a.name} style={{ display: 'flex', alignItems: 'center', gap: u(6), background: 'rgba(255,255,255,.75)', borderRadius: u(10), padding: `${u(3)}px ${u(8)}px` }}>
+            <div key={a.name} style={{ display: 'flex', alignItems: 'center', gap: u(6), background: 'rgba(255,255,255,.75)', borderRadius: u(10), padding: `${u(3)}px ${u(10)}px` }}>
               <span style={{ fontSize: u(10), fontWeight: 900, width: u(18) }}>{i + 1}位</span>
               <Emo e={a.g} size={u(18)} />
-              <span style={{ fontSize: u(12), fontWeight: 800, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
-              <span style={{ fontFamily: "'Space Mono',monospace", fontSize: u(10), fontWeight: 700, color: '#8a8a82' }}>{a.n}こ</span>
+              <span style={{ fontSize: u(12.5), fontWeight: 800, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
+              <span style={{ fontFamily: "'Space Mono',monospace", fontSize: u(10.5), fontWeight: 700, color: '#8a8a82' }}>{a.n}こ</span>
             </div>
           )) : <div style={{ fontSize: u(12), color: '#8a8a82', padding: `${u(3)}px ${u(4)}px` }}>まだ記録なし</div>}
         </div>
       </div>
 
-      {/* やるきーぬ: がんばりタイプ1位で表情を変える */}
-      <div style={{ ...box(211, 597, 163, 211), display: 'flex', alignItems: 'flex-end', justifyContent: 'center', pointerEvents: 'none' }}>
-        <DogModel base={motion} style={{ height: u(196) }} />
+      {/* やるきーぬ: がんばりタイプ1位で表情を変える（背景なし） */}
+      <div style={{ ...abs(W - M - dogW, H - dogBottom - dogH, dogW, dogH), display: 'flex', alignItems: 'flex-end', justifyContent: 'center', pointerEvents: 'none' }}>
+        <DogModel base={motion} style={{ height: dogH * 0.95 }} />
       </div>
       </>}
     </div>
