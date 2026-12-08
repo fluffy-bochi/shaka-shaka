@@ -72,6 +72,7 @@ const readOri = () => {
 /* PC モード: 本番の iPad の縦横比（縦 3:4）の箱を画面の真ん中に。上の余白にボタン類、下の余白にフッター */
 const IPAD_RATIO = 4 / 3;
 const PC_MIN_TOP = 120, PC_MIN_BOT = 64;
+const IPAD_FOOT_H = 88; // iPad（展示）のフッターの高さ
 const IPAD_CSS_W = 820; // 本番の iPad（縦）の CSS 幅。PC モードのホーム・本棚はこの幅に見えるように拡大する
 const ms = (fill, size) => ({ fontFamily: 'Material Symbols Rounded', fontVariationSettings: `'FILL' ${fill}`, fontSize: size, lineHeight: 1 });
 const toggleFull = () => {
@@ -517,14 +518,15 @@ export default function Interactive() {
       <button onClick={clear} style={ghost}>リセット</button>
     </div>
   );
-  // フッター（本体のナビと同じ見た目。ゲージ＝シャカの画面なのでゲージが選ばれた色）
-  const navIcon = Math.round(Math.max(23, Math.min(56, mBot * 0.24)));
-  const navLabel = Math.round(Math.max(10, Math.min(22, mBot * 0.09)));
+  // フッター（本体のナビと同じ見た目。いま出ている画面が選ばれた色）。PC は下の余白に、iPad（展示）は画面の下に
+  const footH = pc ? mBot : IPAD_FOOT_H;
+  const navIcon = Math.round(Math.max(23, Math.min(56, footH * 0.24)));
+  const navLabel = Math.round(Math.max(10, Math.min(22, footH * (pc ? 0.09 : 0.2))));
   const footer = (
-    <div style={{ flex: `0 0 ${mBot}px`, display: 'flex', alignItems: 'stretch', background: '#fff', borderTop: '1px solid #efece3' }}>
-      {[['book', 'auto_stories', '本棚', 'B'], ['home', 'home', 'ホーム', 'H'], ['gauge', 'blur_on', 'ゲージ', 'G']].map(([id, ic, n, key]) => { const on = tab === id; return (
+    <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'stretch', background: '#fff', borderTop: '1px solid #efece3', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
+      {[['book', 'auto_stories', '記録の本棚', 'B'], ['home', 'home', 'タイムライン', 'H'], ['gauge', 'blur_on', 'ゲージ', 'G']].map(([id, ic, n, key]) => { const on = tab === id; return (
         <div key={ic} onClick={() => setTab(id)} style={{ cursor: 'pointer', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: navLabel * 0.4, fontSize: navLabel, fontWeight: 700, color: on ? '#1b1b18' : '#8a8a82' }}>
-          <span style={ms(on ? 1 : 0, navIcon)}>{ic}</span><span>{n}<span style={{ marginLeft: '0.4em', fontFamily: "'Space Mono',monospace", fontWeight: 700, color: '#8a8a82' }}>{key}</span></span>
+          <span style={ms(on ? 1 : 0, navIcon)}>{ic}</span><span>{n}{pc && <span style={{ marginLeft: '0.4em', fontFamily: "'Space Mono',monospace", fontWeight: 700, color: '#8a8a82' }}>{key}</span>}</span>
         </div>
       ); })}
     </div>
@@ -543,6 +545,7 @@ export default function Interactive() {
         <>
           {NO_BAR ? (safe && <div style={{ flex: '0 0 auto', height: 'env(safe-area-inset-top)' }} />) : bar}
           {stage({ flex: 1, minHeight: 0 })}
+          {footer}
         </>
       )}
     </div>
