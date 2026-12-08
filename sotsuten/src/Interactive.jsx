@@ -400,7 +400,7 @@ export default function Interactive() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (tabRef.current === 'record') return; // 記録画面（Record.jsx）が受け取る
       if (e.key === 'Enter' && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) {
-        e.preventDefault(); setTab('record'); return; // Enter（やるきーぬのウィンドウの「記録する」）で記録画面を開く
+        e.preventDefault(); if (tabRef.current !== 'home') setTab('record'); return; // タイムラインでは決定は何もしない // Enter（やるきーぬのウィンドウの「記録する」）で記録画面を開く
       }
       const tg = e.target && e.target.tagName;
       if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return; // 本棚の日記を書いているとき
@@ -420,7 +420,7 @@ export default function Interactive() {
   }, [shake]);
   // コントローラー（gamepad.js）: スティック＝カーソル・A＝決定・B＝戻る・Y＝シャカシャカ
   const angleRef = React.useRef(0); angleRef.current = angle;
-  React.useEffect(() => startGamepad({ isRecord: () => tabRef.current === 'record', angle: () => angleRef.current }), []);
+  React.useEffect(() => startGamepad({ isRecord: () => tabRef.current === 'record', isTimeline: () => tabRef.current === 'home', angle: () => angleRef.current }), []);
   React.useEffect(() => startEsp32(), []); // ESP32（Wi-Fi）のボタン: B1＝R・B4＝Enter・上下左右＝カーソル（esp32ws.js）
 
   /* ---- ホーム・本棚（本体の画面をそのまま使う）に渡す値 ---- */
