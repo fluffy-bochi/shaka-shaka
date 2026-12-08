@@ -33,7 +33,7 @@ const DOG_LINES = [
   { t: '今日は何してたの？', m: 'think' },
   { t: '今日のご飯何にする？', m: 'think' },
   { t: 'ここで遊ぶの好きなんだー', m: 'happy' },
-  { t: 'いっぱい積もったね', m: 'doya' },
+  { t: 'いっぱい積もったね', m: 'doya', min: 30 }, // min: 絵文字がこの数以上あるときだけ言う
   { t: 'ちょっと休もっか？', m: 'relax' },
 ];
 /* 数字キーで降らせたときのやるきーぬの反応（つかれた顔→sad・ふつう→nod・いい顔や回復→happy・ほかの行動→nod） */
@@ -224,7 +224,8 @@ export default function Interactive() {
     let lineI = 0;
     const setLine = () => {
       if (roam.offscreen()) { dogText.textContent = FULL_LINES[lineI++ % FULL_LINES.length]; return; }
-      const L = DOG_LINES[lineI % DOG_LINES.length]; lineI++; dogText.textContent = L.t;
+      const n = solid().length, ok = DOG_LINES.filter(x => !x.min || n >= x.min);
+      const L = ok[lineI % ok.length]; lineI++; dogText.textContent = L.t;
       if (!roam.busy()) dogCtl.play(L.m, 2); // 動きまわっているあいだはモーションをじゃましない
     };
     setLine();

@@ -3,6 +3,9 @@
    起動時に読み込んで初期値の上に重ねる。開発者モードの端末では、反映前の下書き（localStorage）を優先して表示する。
    セリフは key ごとの配列 [{ t: 文, f: 表情key（なし=文の言葉から自動）}]。 */
 import * as S from './serifu';
+/* やるきーぬのセリフ: 本体（ほどほどふぉーと）の「いこいさん編集」で犬用に変えた版（Firestore config/ikoi_dog を 12-08 に書き出し・初期値と違うものだけ）。
+   卒展は Firestore を読まない（ESP32 版はネットなし）ので、ここに入れて初期値の上に重ねる */
+import DOG_LINES from './dogLines.json';
 
 /* 差し込みつきの文（{…} の部分に行動名などが入る） */
 const TPL = {
@@ -108,7 +111,7 @@ export const DEFAULT_FACES = Object.fromEntries(Object.entries(S.NURSE_FACES).ma
 
 /* ---- いま使っている内容 ---- */
 // data = { lines: { key: [{t,f}] }, faces: { key: { label, src } } }（どちらも初期値との差分だけでもよい）
-let published = null, draft = null, devMode = false;
+let published = DOG_LINES, draft = null, devMode = false;
 const subs = new Set();
 const DRAFT_KEY = 'kame_ikoi_draft', DEV_KEY = 'kame_dev';
 try { devMode = localStorage.getItem(DEV_KEY) === '1'; draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { /* ignore */ }
