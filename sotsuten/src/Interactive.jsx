@@ -103,7 +103,13 @@ export default function Interactive() {
   const homeDateRef = React.useRef(homeDate); homeDateRef.current = homeDate;
   const [bookFav, setBookFav] = React.useState(saved0.bookFav || {});
   const [bookDiary, setBookDiary] = React.useState(saved0.bookDiary || {});
-  const [coins, setCoins] = React.useState(saved0.coins || 0); // 記録するともらえるコイン（クレーンゲームで1回1枚）
+  const [noCoin, setNoCoin] = React.useState(false); // 「コインがないよ」のまど
+  const coinsRef = React.useRef(0);
+  const goGame = React.useCallback(() => { if (coinsRef.current > 0) setTab('crane'); else setNoCoin(true); }, []); // ゲームへ: コインがなければまどを出す
+  const goRecord = React.useCallback(() => { setNoCoin(false); setTab('record'); }, []);
+  const noCoinRef = React.useRef(false); noCoinRef.current = noCoin;
+  const [coins, setCoins] = React.useState(saved0.coins || 0);
+  coinsRef.current = coins; // 記録するともらえるコイン（クレーンゲームで1回1枚）
   const [postSince, setPostSince] = React.useState(saved0.postSince || Date.now()); // この時刻より後のスマホの投稿を受け取る（リセットで今に）
   React.useEffect(() => { saveJSON(DATA_KEY, { mine, lastRec, bookFav, bookDiary, postSince, coins }); }, [mine, lastRec, bookFav, bookDiary, postSince, coins]);
   // スマホの投稿画面のQRコード（ゲージの右上）
@@ -405,6 +411,11 @@ export default function Interactive() {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (tabRef.current === 'record') return; // 記録画面（Record.jsx）が受け取る
+      if (noCoinRef.current) { // 「コインがないよ」: 決定＝記録へ・戻る＝とじる
+        if (e.key === 'Enter') { e.preventDefault(); goRecord(); }
+        else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); setNoCoin(false); }
+        return;
+      }
       if (tabRef.current === 'crane' && e.key !== 'Escape' && e.key !== 'Backspace') return; // クレーンゲーム（Crane.jsx）が受け取る（戻るだけここ）
       if (e.key === 'Enter' && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) {
         e.preventDefault(); if (tabRef.current !== 'home') setTab('record'); return; // タイムラインでは決定は何もしない // Enter（やるきーぬのウィンドウの「記録する」）で記録画面を開く
@@ -412,7 +423,7 @@ export default function Interactive() {
       const tg = e.target && e.target.tagName;
       if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return; // 本棚の日記を書いているとき
       const nav = { KeyB: 'book', KeyH: 'home', KeyG: 'gauge', KeyC: 'crane' }[e.code] || { b: 'book', h: 'home', g: 'gauge', c: 'crane' }[(e.key || '').toLowerCase()];
-      if (nav && !e.repeat) { e.preventDefault(); setTab(nav); return; }
+      if (nav && !e.repeat) { e.preventDefault(); if (nav === 'crane') goGame(); else setTab(nav); return; }
       if ((e.code === 'KeyF' || e.key === 'f' || e.key === 'F') && !e.repeat) { e.preventDefault(); toggleFull(); return; }
       if ((e.code === 'KeyR' || e.key === 'r' || e.key === 'R') && !e.repeat) { e.preventDefault(); shake(); return; }
       if ((e.code === 'Space' || e.key === ' ') && !e.repeat) { e.preventDefault(); acceptNfcRef.current(); return; } // NFCからの投稿を受け取る
@@ -484,10 +495,21 @@ export default function Interactive() {
           📱 受け取る{nfcN > 0 && <span style={{ background: '#c4f000', color: '#2f3a00', borderRadius: 999, minWidth: 20, padding: '0 6px', fontSize: 12 }}>{nfcN}</span>}<span className="keyhint">Space</span>
         </button>
       )}
+      {noCoin && tab !== 'record' && (
+        <div onClick={() => setNoCoin(false)} style={{ position: 'absolute', inset: 0, zIndex: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(27,27,24,.45)' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 26, padding: '30px 34px 26px', textAlign: 'center', boxShadow: '0 10px 40px rgba(27,27,24,.3)', minWidth: 300 }}>
+            <div style={{ fontSize: 40, lineHeight: 1 }}>🪙</div>
+            <div style={{ fontSize: 24, fontWeight: 900, marginTop: 12 }}>コインがないよ</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#55554e', marginTop: 6 }}>記録するとコインが{COIN_PER_RECORD}枚もらえるよ</div>
+            <button onClick={(e) => { e.currentTarget.blur(); goRecord(); }} style={{ display: 'block', width: '100%', marginTop: 20, border: 'none', borderRadius: 999, background: '#c4f000', color: '#1b1b18', padding: '14px 0', fontSize: 19, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>記録する<span className="keyhint">Enter</span></button>
+            <button onClick={(e) => { e.currentTarget.blur(); setNoCoin(false); }} style={{ display: 'block', width: '100%', marginTop: 10, border: 'none', background: 'transparent', color: '#8a8a82', padding: '8px 0', fontSize: 15, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer' }}>とじる<span className="keyhint">Esc</span></button>
+          </div>
+        </div>
+      )}
       {tab !== 'record' && tab !== 'crane' && (
         <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 7, display: 'flex', alignItems: 'center', gap: 8 }}>
           <CoinPill n={coins} />
-          <button onClick={(e) => { e.currentTarget.blur(); setTab('crane'); }} style={{ display: 'flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 999, background: '#1b1b18', color: '#fff', padding: '9px 16px', fontSize: 15, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.18)' }}>
+          <button onClick={(e) => { e.currentTarget.blur(); goGame(); }} style={{ display: 'flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 999, background: '#1b1b18', color: '#fff', padding: '9px 16px', fontSize: 15, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.18)' }}>
             🕹️ ゲームへ<span className="keyhint" style={{ color: '#c4f000' }}>C</span>
           </button>
         </div>
@@ -502,7 +524,7 @@ export default function Interactive() {
           {homeV && <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}><HomeEx v={homeV} /></div>}
           {bookV && (bookV.land ? <Bookshelf key="land" v={bookV} /> : <ShelfEx entries={entries} wake={sample.wake} />)}
           {tab === 'record' && <div style={{ position: 'relative', flex: 1, minHeight: 0 }}><Record onDone={onRecordDone} onClose={onRecordClose} /></div>}
-          {tab === 'crane' && <Crane coins={coins} spend={() => setCoins(n => Math.max(0, n - 1))} onBack={() => setTab('gauge')} />}
+          {tab === 'crane' && <Crane coins={coins} spend={() => setCoins(n => Math.max(0, n - 1))} onBack={() => setTab('gauge')} onRecord={goRecord} />}
         </div>
       )}
     </div>
@@ -540,7 +562,7 @@ export default function Interactive() {
   const navLabel = Math.round(Math.max(10, Math.min(22, footH * (pc ? 0.09 : 0.2))));
   const footer = tab === 'crane' ? (
     <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: navLabel * 1.4, background: '#fff', borderTop: '1px solid #efece3', fontSize: navLabel, fontWeight: 800, color: '#55554e', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
-      {[['🕹️', 'スティック', 'うごかす'], ['🟢', '決定', 'おとす（コイン1枚）'], ['↩︎', '戻る', 'やめる']].map(([ic, k, t]) => (
+      {[['🕹️', 'スティック', 'うごかす'], ['🟢', '決定', 'おとす（コイン1枚）']].map(([ic, k, t]) => (
         <span key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap' }}><span style={{ fontSize: '1.3em' }}>{ic}</span><b style={{ color: '#1b1b18' }}>{k}</b>{t}</span>
       ))}
     </div>

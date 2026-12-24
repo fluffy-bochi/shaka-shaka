@@ -12,24 +12,28 @@ import { stickState } from '../gamepad';
    景品は やるきーぬ（3Dモデル corgi_motions.glb を複製）。当たりは球で、物理は自前（球どうし・床・かべ・取り出し口）。
    台の座標: x 左右（-HW〜HW）・y 上・z 手前が＋（-HD〜HD）。床 y=0 */
 const N_PRIZE = 8;
-const HW = 4, HD = 2.4, TOP = 5.6; // 台の中の 半分の幅・半分の奥行き・アームの高さ
+const HW = 4, HD = 2.4; // 台の中の 半分の幅・半分の奥行き。高さ（天井）は画面の縦横で決まる（手前の床が画面の下・天井が画面の上にくっつく）
+const FRONT = HD + 0.3, FW = HW + 0.3; // 手前のわくの面（z）と、わくの外の半分の幅
+const CAM_D = 13; // カメラから手前の面まで
 const R = 0.62; // 景品（犬）の当たりの球の半径
 const DOG_S = 0.5; // 犬の大きさ（モデルの高さ 3.09 → 約1.55）
 const DOG_MID = 0.74; // 犬の足もとから当たりの球のまん中まで
 const CH = { x0: -HW, x1: -2.3, z0: 0.5, z1: HD, wall: 1.1 }; // 取り出し口（左手前）としきりの高さ
 const HOME = { x: (CH.x0 + CH.x1) / 2 + 0.1, z: (CH.z0 + CH.z1) / 2 };
-const MOVE = 3.2, DOWN_V = 3.0, UP_V = 2.4; // アームの速さ（1秒あたり）
+const MOVE = 3.2, DOWN_V = 3.6, UP_V = 3.0; // アームの速さ（1秒あたり）
 const GRAV = 16;
 const INK = 0x1b1b18, LIME = 0xc4f000;
 const BASES = ['idle', 'idle', 'relax', 'nap', 'ball', 'sad', 'think'];
 
-export default function Crane({ coins = 0, spend, onBack }) {
+export default function Crane({ coins = 0, spend, onBack, onRecord }) {
   const wrapRef = React.useRef(null);
   const [win, setWin] = React.useState(0);
   const [msg, setMsg] = React.useState('');
   const [ready, setReady] = React.useState(false);
   const coinRef = React.useRef(coins); coinRef.current = coins;
   const spendRef = React.useRef(spend); spendRef.current = spend;
+  const recRef = React.useRef(onRecord); recRef.current = onRecord;
+  const msgRef = React.useRef(''); msgRef.current = msg;
 
   React.useEffect(() => {
     const wrap = wrapRef.current;
@@ -53,13 +57,16 @@ export default function Crane({ coins = 0, spend, onBack }) {
       const canvas = renderer.domElement; canvas.style.display = 'block';
       wrap.appendChild(canvas);
       const scene = new THREE.Scene();
-      scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 2.0));
-      const sun = new THREE.DirectionalLight(0xffffff, 1.7);
-      sun.position.set(2, 10, 6); sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
-      Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 25 });
-      sun.shadow.bias = -0.0008;
-      scene.add(sun);
+      // ライティング: 天井から真下に照らす（アームの影が真下の床や犬に落ちて、奥行きのどこにアームがあるか分かる）
+      // ＋正面から弱い光（顔が暗くならないように・影はつけない）。まわりの光は弱めにして影をはっきり
+      scene.add(new THREE.HemisphereLight(0xfffaf0, 0xbdb39f, 0.75));
+      const sun = new THREE.DirectionalLight(0xfff6e4, 1.9);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 3;
+      sun.shadow.camera.up.set(0, 0, -1); // 真上からの光は up が y だと向きが決まらない（影が出ない）
+      scene.add(sun); scene.add(sun.target);
+      const fill = new THREE.DirectionalLight(0xffffff, 0.7); fill.position.set(0, 4, 20); scene.add(fill);
       const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 
       /* ---- 台 ---- */
@@ -69,7 +76,7 @@ export default function Crane({ coins = 0, spend, onBack }) {
         b.receiveShadow = shadow; scene.add(b); return b;
       };
       // 床（取り出し口のところはあける）
-      const floorM = mat(0xfffbea);
+      const floorM = mat(0xf2ead2); // 明るすぎると影がとぶ
       box(HW - CH.x1, 0.2, HD * 2, floorM, (CH.x1 + HW) / 2, -0.1, 0);
       box(CH.x1 - CH.x0, 0.2, CH.z0 + HD, floorM, (CH.x0 + CH.x1) / 2, -0.1, (CH.z0 - HD) / 2);
       // 奥のかべ: ライムの水玉
@@ -77,18 +84,31 @@ export default function Crane({ coins = 0, spend, onBack }) {
       const g2 = tc.getContext('2d'); g2.fillStyle = '#fffdf3'; g2.fillRect(0, 0, 128, 128); g2.fillStyle = 'rgba(196,240,0,.45)';
       [[32, 32], [96, 96]].forEach(([x, y]) => { g2.beginPath(); g2.arc(x, y, 13, 0, Math.PI * 2); g2.fill(); });
       const tex = new THREE.CanvasTexture(tc); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(7, 5); tex.colorSpace = THREE.SRGBColorSpace;
-      box(HW * 2, TOP + 1.6, 0.2, mat(0xffffff, { map: tex }), 0, (TOP + 1.6) / 2 - 0.2, -HD - 0.1);
-      const sideM = mat(0xf1ecd9);
-      box(0.2, TOP + 1.6, HD * 2, sideM, -HW - 0.1, (TOP + 1.6) / 2 - 0.2, 0);
-      box(0.2, TOP + 1.6, HD * 2, sideM, HW + 0.1, (TOP + 1.6) / 2 - 0.2, 0);
-      // わく（黒）
+      const sideM = mat(0xf1ecd9, { emissive: 0xf1ecd9, emissiveIntensity: 0.35 }), wallM = mat(0xffffff, { map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.4 }); // かべは真上の光が当たらないので少し自分で光らせる
       const inkM = mat(INK, { roughness: 0.6 });
-      for (const x of [-HW - 0.15, HW + 0.15]) box(0.3, TOP + 2, 0.3, inkM, x, (TOP + 2) / 2 - 0.4, HD + 0.15, false);
-      box(HW * 2 + 0.6, 0.6, 0.3, inkM, 0, TOP + 1.3, HD + 0.15, false);
-      box(HW * 2 + 0.6, 2.2, 0.3, inkM, 0, -1.3, HD + 0.15, false); // 下のわく（取り出し口の下の箱をかくす）
-      // レール
-      box(HW * 2, 0.12, 0.12, inkM, 0, TOP + 0.9, -HD + 0.3, false);
-      box(HW * 2, 0.12, 0.12, inkM, 0, TOP + 0.9, HD - 0.3, false);
+      box(HW * 2 + 0.6, 2.2, 0.3, inkM, 0, -1.1, HD + 0.15, false); // 手前の床のふち（取り出し口の下の箱をかくす）
+      // 高さ H（天井）で変わるもの: 奥・横のかべ・前の柱・上のわく・天井・レール。layout(H) で作り直す
+      let tall = null, H = 0, TOP = 0, RAIL = 0;
+      let carriage = null;
+      const layout = (h) => {
+        H = h; TOP = H - 1.5; RAIL = H - 0.55;
+        if (tall) { scene.remove(tall); tall.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+        tall = new THREE.Group(); scene.add(tall);
+        const add = (w, hh, d, m, x, y, z, rs = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), m); b.position.set(x, y, z); b.receiveShadow = rs; tall.add(b); return b; };
+        tex.repeat.set(7, Math.max(3, Math.round(H / 1.15)));
+        add(HW * 2, H, 0.2, wallM, 0, H / 2, -HD - 0.1);
+        add(0.2, H, HD * 2, sideM, -HW - 0.1, H / 2, 0);
+        add(0.2, H, HD * 2, sideM, HW + 0.1, H / 2, 0);
+        add(HW * 2 + 0.4, 0.2, HD * 2 + 0.4, mat(0xfffbea, { emissive: 0xfff3d6, emissiveIntensity: 0.9 }), 0, H + 0.1, 0, false); // 天井（光っている）
+        for (const x of [-HW - 0.15, HW + 0.15]) add(0.3, H + 0.4, 0.3, inkM, x, H / 2, HD + 0.15, false); // 前の柱
+        add(HW * 2 + 0.6, 0.45, 0.3, inkM, 0, H - 0.2, HD + 0.15, false); // 上のわく
+        add(HW * 2, 0.12, 0.12, inkM, 0, RAIL, -HD + 0.3, false); // レール
+        add(HW * 2, 0.12, 0.12, inkM, 0, RAIL, HD - 0.3, false);
+        carriage = add(0.7, 0.2, HD * 2 - 0.6, inkM, c ? c.x : 0, RAIL, 0, false);
+        sun.position.set(0.15, H + 8, 0.1); sun.target.position.set(0, 0, 0); // ほぼ真上から
+        Object.assign(sun.shadow.camera, { left: -HW - 0.5, right: HW + 0.5, top: HD + 0.5, bottom: -HD - 0.5, near: 1, far: H + 12 });
+        sun.shadow.camera.updateProjectionMatrix();
+      };
       // 取り出し口: 半透明のしきり＋下の箱＋「GET」
       const glassM = new THREE.MeshStandardMaterial({ color: LIME, transparent: true, opacity: 0.45, roughness: 0.3 });
       box(0.08, CH.wall, CH.z1 - CH.z0, glassM, CH.x1, CH.wall / 2, (CH.z0 + CH.z1) / 2, false);
@@ -106,8 +126,7 @@ export default function Crane({ coins = 0, spend, onBack }) {
       const limeM = mat(LIME, { roughness: 0.5 });
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.42, 20), limeM); hub.castShadow = true; claw.add(hub);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.16, 16), inkM); cap.position.y = 0.28; claw.add(cap);
-      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6), inkM); scene.add(cable);
-      const carriage = box(0.7, 0.2, HD * 2 - 0.6, inkM, 0, TOP + 0.9, 0, false);
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6), inkM); cable.castShadow = true; scene.add(cable);
       const prongs = [0, 1, 2].map((i) => {
         const piv = new THREE.Group(); piv.rotation.y = i * Math.PI * 2 / 3; claw.add(piv);
         const hinge = new THREE.Group(); hinge.position.set(0, -0.18, 0.3); piv.add(hinge);
@@ -116,14 +135,21 @@ export default function Crane({ coins = 0, spend, onBack }) {
         const lo = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), inkM); lo.position.set(0, -0.2, -0.1); lo.rotation.x = 0.6; lo.castShadow = true; tip.add(lo);
         return hinge;
       });
-      const c = { x: HOME.x, y: TOP, z: HOME.z, open: 0.5, state: 'idle', t: 0, held: null, slipAt: 0 };
+      // アームの真下の丸い影（真上の光の影。床か、下にいる犬の頭の上に落ちる＝どこにおりるか分かる）
+      const sc = document.createElement('canvas'); sc.width = sc.height = 128;
+      const s2 = sc.getContext('2d'), gr = s2.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(27,27,24,.55)'); gr.addColorStop(0.55, 'rgba(27,27,24,.35)'); gr.addColorStop(1, 'rgba(27,27,24,0)');
+      s2.fillStyle = gr; s2.fillRect(0, 0, 128, 128);
+      const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+      blob.rotation.x = -Math.PI / 2; blob.renderOrder = 2; scene.add(blob);
+      var c = { x: HOME.x, y: 0, z: HOME.z, open: 0.5, state: 'idle', t: 0, held: null, slipAt: 0 };
 
       /* ---- 景品（犬） ---- */
       const prizes = [];
       const spawnPos = (p, fromTop) => {
         p.x = CH.x1 + R + 0.2 + Math.random() * (HW - CH.x1 - R * 2 - 0.2);
         p.z = -HD + R + Math.random() * (HD * 2 - R * 2);
-        p.y = fromTop ? TOP + 1 : R + Math.random() * 3;
+        p.y = fromTop ? TOP : R + Math.random() * 3;
         p.vx = p.vy = p.vz = 0; p.inChute = false; p.gone = false;
         p.yaw = (Math.random() - 0.5) * 1.6;
       };
@@ -153,7 +179,7 @@ export default function Crane({ coins = 0, spend, onBack }) {
       /* ---- うごき ---- */
       drop = () => {
         if (c.state !== 'idle') return;
-        if (coinRef.current <= 0) { setMsg('nocoin'); return; }
+        if (coinRef.current <= 0) { if (msgRef.current === 'nocoin') { if (recRef.current) recRef.current(); } else setMsg('nocoin'); return; } // もう一度決定＝記録へ
         if (spendRef.current) spendRef.current(); setMsg('');
         c.state = 'down';
       };
@@ -251,7 +277,7 @@ export default function Crane({ coins = 0, spend, onBack }) {
           }
         } else if (c.state === 'up') {
           c.t += dt; c.y += UP_V * dt;
-          if (c.held && c.t > c.slipAt) { const p = c.held; c.held = null; p.vy = 0; p.play('sad'); setTimeout(() => p.play(p.base), 2500); setMsg('おしい！'); }
+          if (c.held && c.t > c.slipAt) { const p = c.held; c.held = null; p.vy = 0; p.play('sad'); setTimeout(() => p.play(p.base), 2500); }
           if (c.y >= TOP) { c.y = TOP; c.state = c.held ? 'carry' : 'back'; c.t = 0; }
         } else if (c.state === 'carry' || c.state === 'back') {
           const dx = HOME.x - c.x, dz = HOME.z - c.z, d = Math.hypot(dx, dz), v = MOVE * dt;
@@ -271,9 +297,14 @@ export default function Crane({ coins = 0, spend, onBack }) {
       const draw = (dt) => {
         claw.position.set(c.x, c.y, c.z);
         prongs.forEach((h) => { h.rotation.x = 0.2 - c.open * 0.75; }); // 0＝とじる・1＝ひらく
-        const top = TOP + 0.85, len = top - (c.y + 0.3);
+        const top = RAIL - 0.05, len = top - (c.y + 0.3);
         cable.scale.y = Math.max(0.01, len); cable.position.set(c.x, c.y + 0.3 + len / 2, c.z);
         carriage.position.x = c.x;
+        // 丸い影: アームの下でいちばん高いところ（犬の頭か床）。アームが近いほど小さく濃く
+        let sy = 0.01;
+        for (const p of prizes) if (!p.gone && p !== c.held && Math.hypot(p.x - c.x, p.z - c.z) < R * 0.9) sy = Math.max(sy, p.y + 0.8);
+        const gap = Math.max(0.2, (c.held ? c.y - 1.8 : c.y - 1.1) - sy);
+        blob.position.set(c.x, sy, c.z); blob.scale.setScalar(0.75 + Math.min(0.6, gap * 0.08)); blob.material.opacity = Math.max(0.45, 1 - gap * 0.05);
         for (const p of prizes) {
           if (p.gone) continue;
           p.holder.position.set(p.x, p.y - DOG_MID, p.z);
@@ -282,15 +313,17 @@ export default function Crane({ coins = 0, spend, onBack }) {
         }
         renderer.render(scene, camera);
       };
+      // 手前のわくの面（z=FRONT）が画面にぴったり: 床のふち（y=0）が画面の下、天井（y=H）が画面の上。
+      // 縦長の画面ほど台が高くなる。カメラは上のほう（H の 72%）から、まっすぐ奥を見る（レンズをずらして床を見せる）
       const fit = () => {
         const w = wrap.clientWidth || 1, h = wrap.clientHeight || 1;
         renderer.setSize(w, h, false); canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-        camera.aspect = w / h;
-        const dist = 14.5, halfW = HW + 0.9, halfH = (TOP + 2.6) / 2;
-        camera.fov = 2 * Math.atan(Math.max(halfH, halfW / camera.aspect) / dist) * 180 / Math.PI;
-        camera.position.set(0, 4.6, HD + dist * 0.92);
-        camera.lookAt(0, (TOP + 0.4) / 2, 0);
-        camera.updateProjectionMatrix();
+        const a = w / h, nh = Math.max(5.2, FW * 2 / a);
+        if (Math.abs(nh - H) > 0.01) { layout(nh); if (c.state === 'idle' || !c.y) c.y = TOP; }
+        const vw = H * a, camY = H * 0.72, near = 0.1, k = near / CAM_D;
+        camera.position.set(0, camY, FRONT + CAM_D); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld();
+        camera.projectionMatrix.makePerspective(-vw / 2 * k, vw / 2 * k, (H - camY) * k, (0 - camY) * k, near, 100);
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       };
       fit();
       ro = new ResizeObserver(fit); ro.observe(wrap);
@@ -304,7 +337,7 @@ export default function Crane({ coins = 0, spend, onBack }) {
       };
       raf = requestAnimationFrame(loop);
       setReady(true);
-      window.__crane = { c, prizes }; // 確認用（開発ツールから）
+      window.__crane = { c, prizes, sun, renderer, scene }; // 確認用（開発ツールから）
       cleanup = () => { renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); };
     }).catch((e) => { console.warn('crane', e); });
 
@@ -322,9 +355,16 @@ export default function Crane({ coins = 0, spend, onBack }) {
         <span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る<span className="keyhint">Esc</span>
       </button>
       <div style={{ position: 'absolute', right: 14, top: 14, zIndex: 5 }}><CoinPill n={coins} /></div>
-      {msg && msg !== 'GET!' && (
+      {msg === 'nocoin' && (
+        <div style={{ position: 'absolute', left: '50%', top: '34%', transform: 'translate(-50%,-50%)', zIndex: 6, background: '#fff', borderRadius: 26, padding: '26px 32px 22px', textAlign: 'center', boxShadow: '0 10px 40px rgba(27,27,24,.3)', minWidth: 300 }}>
+          <div style={{ fontSize: 24, fontWeight: 900 }}>コインがなくなったよ</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: '#55554e', marginTop: 6 }}>記録するとコインが3枚もらえるよ</div>
+          <button onClick={(e) => { e.currentTarget.blur(); if (onRecord) onRecord(); }} style={{ display: 'block', width: '100%', marginTop: 18, border: 'none', borderRadius: 999, background: '#c4f000', color: ink, padding: '14px 0', fontSize: 19, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>記録する</button>
+        </div>
+      )}
+      {msg && msg !== 'GET!' && msg !== 'nocoin' && (
         <div style={{ position: 'absolute', left: '50%', top: '30%', transform: 'translate(-50%,-50%)', zIndex: 4, background: '#fff', border: `3px solid ${ink}`, borderRadius: 999, padding: '10px 26px', fontSize: 24, fontWeight: 900, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
-          {msg === 'nocoin' ? 'コインがないよ・記録すると3枚もらえる' : msg}
+          {msg}
         </div>
       )}
       {win > 0 && <Get key={win} onEnd={() => setMsg((m) => (m === 'GET!' ? '' : m))} />}
