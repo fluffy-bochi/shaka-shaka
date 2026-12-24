@@ -1,6 +1,6 @@
 import React from 'react';
-import DogModel from '../DogModel';
-import { loadModel, makeClips, eyeFixer } from '../dog3d';
+import { makePrize, pickPrize, prizeName, isEmojiPrize, prizeGlyph } from '../plush';
+import { addFluffy, addWear } from '../items';
 import { stickState } from '../gamepad';
 
 /* 卒展のミニゲーム: やるきーぬキャッチャー（3Dのクレーンゲーム・three.js）。
@@ -9,26 +9,24 @@ import { stickState } from '../gamepad';
    アームが下まで行ってつかみ、上がって左手前の取り出し口まで運んで、はなす。取り出し口に落ちたら GET。
    つかめるかは、景品のまん中にどれだけ近いか（まん中ほどつかみやすい・上がる途中で落ちることもある）。
    1回コイン1枚（記録するとコインがもらえる・Interactive.jsx）。戻る（Esc・左上のボタン）でゲージにもどる。
-   景品は やるきーぬ（3Dモデル corgi_motions.glb を複製）。当たりは球で、物理は自前（球どうし・床・かべ・取り出し口）。
+   景品は ふわふわ絵文字と いぬの服・アクセ（plush.js でコードから作る・モデルのファイルなし）。当たりは球で、物理は自前（球どうし・床・かべ・取り出し口）。
    台の座標: x 左右（-HW〜HW）・y 上・z 手前が＋（-HD〜HD）。床 y=0 */
 const N_PRIZE = 8;
 const HW = 4, HD = 2.4; // 台の中の 半分の幅・半分の奥行き。高さ（天井）は画面の縦横で決まる（手前の床が画面の下・天井が画面の上にくっつく）
 const FRONT = HD + 0.3, FW = HW + 0.3; // 手前のわくの面（z）と、わくの外の半分の幅
 const CAM_D = 13; // カメラから手前の面まで
 const R = 0.62; // 景品（犬）の当たりの球の半径
-const DOG_S = 0.5; // 犬の大きさ（モデルの高さ 3.09 → 約1.55）
-const DOG_MID = 0.74; // 犬の足もとから当たりの球のまん中まで
 const CH = { x0: -HW, x1: -2.3, z0: 0.5, z1: HD, wall: 1.1 }; // 取り出し口（左手前）としきりの高さ
 const HOME = { x: (CH.x0 + CH.x1) / 2 + 0.1, z: (CH.z0 + CH.z1) / 2 };
 const MOVE = 3.2, DOWN_V = 3.6, UP_V = 3.0; // アームの速さ（1秒あたり）
 const GRAV = 16;
 const LIMIT = 30; // アームを動かしはじめてから、この秒数で勝手におりる（決定を押したのと同じ）
 const INK = 0x1b1b18, LIME = 0xc4f000;
-const BASES = ['idle', 'idle', 'relax', 'nap', 'ball', 'sad', 'think'];
 
 export default function Crane({ coins = 0, spend, onBack, onRecord }) {
   const wrapRef = React.useRef(null);
   const [win, setWin] = React.useState(0);
+  const [got, setGot] = React.useState(''); // GET した景品
   const [msg, setMsg] = React.useState('');
   const [ready, setReady] = React.useState(false);
   const [sec, setSec] = React.useState(null); // のこり秒（動かしはじめてから）
@@ -38,7 +36,12 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
   const msgRef = React.useRef(''); msgRef.current = msg;
   const [getOn, setGetOn] = React.useState(false); // GET! の画面（決定でとじる）
   const getRef = React.useRef(false); getRef.current = getOn;
-  const closeGet = () => { getRef.current = false; setGetOn(false); setMsg((m) => (m === 'GET!' ? '' : m)); };
+  const gotRef = React.useRef(''); gotRef.current = got;
+  // GET の画面をとじる。服なら wear＝着せるか（決定＝着せる・戻る＝しまう）
+  const closeGet = (wear) => {
+    if (gotRef.current && !isEmojiPrize(gotRef.current) && wear) addWear(gotRef.current);
+    getRef.current = false; setGetOn(false); setMsg((m) => (m === 'GET!' ? '' : m));
+  };
   const closeRef = React.useRef(closeGet); closeRef.current = closeGet;
 
   React.useEffect(() => {
@@ -52,13 +55,16 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       if (m) { keys[m] = v; e.preventDefault(); return; }
       if (e.key === 'Enter' && v && !e.repeat) {
         e.preventDefault();
-        if (getRef.current) { closeRef.current(); return; } // GET! が出ていたら、とじるだけ
+        if (getRef.current) { closeRef.current(true); return; } // GET! が出ていたら、とじるだけ（服なら着せる）
         if (drop) drop();
       }
     };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
+    // GET の画面では 戻る＝着せない（ゲーム画面からは戻らない）
+    const onEsc = (e) => { if (getRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); closeRef.current(false); } };
+    window.addEventListener('keydown', onEsc, true);
 
-    loadModel().then(({ THREE, SkeletonUtils, gltf }) => {
+    import('three').then((THREE) => {
       if (dead) return;
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -163,27 +169,18 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         p.vx = p.vy = p.vz = 0; p.inChute = false; p.gone = false;
         p.yaw = (Math.random() - 0.5) * 1.6;
       };
+      // 景品の見た目を入れかえる（取り出し口から出たら、別の景品になって上から落ちてくる）
+      const dress = (p) => {
+        if (p.model) { p.holder.remove(p.model); p.model.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+        p.id = pickPrize(prizes.filter((q) => q !== p).map((q) => q.id));
+        p.model = makePrize(THREE, p.id); p.holder.add(p.model);
+      };
       for (let i = 0; i < N_PRIZE; i++) {
-        const model = SkeletonUtils.clone(gltf.scene);
-        model.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; } if (/^(chair|book_rig)$/.test(o.name)) o.visible = false; });
-        model.scale.setScalar(DOG_S);
-        const holder = new THREE.Group(); holder.add(model); scene.add(holder);
-        const mixer = new THREE.AnimationMixer(model);
-        const acts = {};
-        gltf.animations.forEach((a) => { acts[a.name] = mixer.clipAction(a); });
-        makeClips(THREE, model).forEach((a) => { acts[a.name] = mixer.clipAction(a); });
-        const fixEyes = eyeFixer(model, gltf);
-        const p = { holder, model, mixer, acts, fixEyes, cur: null, base: BASES[i % BASES.length] };
-        p.play = (name) => {
-          const a = p.acts[name] || p.acts.idle;
-          if (p.cur === a) return;
-          a.reset().setEffectiveWeight(1).play();
-          if (p.cur) a.crossFadeFrom(p.cur, 0.3, false);
-          p.cur = a;
-        };
-        p.play(p.base); p.mixer.update(Math.random() * 3);
+        const holder = new THREE.Group(); scene.add(holder);
+        const p = { holder, model: null, id: '', anim: '', animT: 0, ph: Math.random() * 6 };
+        p.play = (name) => { p.anim = name; p.animT = 0; }; // happy＝つかまれてよろこぶ・sad＝落ちてしょんぼり・wave＝はなされる
+        prizes.push(p); dress(p);
         spawnPos(p, false);
-        prizes.push(p);
       }
 
       /* ---- うごき ---- */
@@ -241,8 +238,8 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         for (const p of prizes) {
           if (!p.gone && p.inChute && p.y < -1.2) {
             p.gone = true; p.holder.visible = false;
-            setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
-            setTimeout(() => { if (dead) return; spawnPos(p, true); p.holder.visible = true; p.play(p.base); }, 2400);
+            if (isEmojiPrize(p.id)) addFluffy(prizeGlyph(p.id)); setGot(p.id); gotRef.current = p.id; setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
+            setTimeout(() => { if (dead) return; dress(p); spawnPos(p, true); p.holder.visible = true; p.play(''); }, 2400);
           }
         }
       };
@@ -295,7 +292,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
           }
         } else if (c.state === 'up') {
           c.t += dt; c.y += UP_V * dt;
-          if (c.held && c.t > c.slipAt) { const p = c.held; c.held = null; p.vy = 0; p.play('sad'); setTimeout(() => p.play(p.base), 2500); }
+          if (c.held && c.t > c.slipAt) { const p = c.held; c.held = null; p.vy = 0; p.play('sad'); }
           if (c.y >= TOP) { c.y = TOP; c.state = c.held ? 'carry' : 'back'; c.t = 0; }
         } else if (c.state === 'carry' || c.state === 'back') {
           const dx = HOME.x - c.x, dz = HOME.z - c.z, d = Math.hypot(dx, dz), v = MOVE * dt;
@@ -325,9 +322,15 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         blob.position.set(c.x, sy, c.z); blob.scale.setScalar(0.75 + Math.min(0.6, gap * 0.08)); blob.material.opacity = Math.max(0.45, 1 - gap * 0.05);
         for (const p of prizes) {
           if (p.gone) continue;
-          p.holder.position.set(p.x, p.y - DOG_MID, p.z);
-          p.holder.rotation.y = p.yaw;
-          p.mixer.update(dt); p.fixEyes();
+          // ぬいぐるみの動き: ふだんはゆっくり息をするように・つかまれたらぷるぷる・落ちたらしょんぼり
+          p.animT += dt; p.ph += dt;
+          let sq = 1 + Math.sin(p.ph * 2.2) * 0.025, wob = 0, tilt = 0;
+          if (p.anim === 'happy') wob = Math.sin(p.animT * 18) * 0.12;
+          else if (p.anim === 'sad') { tilt = Math.min(0.35, p.animT * 1.2); if (p.animT > 2.5) p.anim = ''; }
+          else if (p.anim === 'wave') { sq = 1 + Math.sin(p.animT * 14) * 0.12 * Math.max(0, 1 - p.animT); if (p.animT > 1) p.anim = ''; }
+          p.holder.position.set(p.x, p.y, p.z);
+          p.holder.rotation.set(tilt, p.yaw, wob);
+          p.model.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
         }
         renderer.render(scene, camera);
       };
@@ -361,7 +364,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
 
     return () => {
       dead = true; cancelAnimationFrame(raf); if (ro) ro.disconnect(); cleanup();
-      window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey);
+      window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('keydown', onEsc, true);
     };
   }, []);
 
@@ -388,7 +391,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
           {msg}
         </div>
       )}
-      {getOn && <Get key={win} onClose={closeGet} />}
+      {getOn && <Get key={win} id={got} onClose={closeGet} />}
     </div>
   );
 }
@@ -403,13 +406,50 @@ export function CoinPill({ n }) {
 }
 
 /* GET したときのお祝い: 3Dのやるきーぬがよろこぶ */
-function Get({ onClose }) {
-  const act = React.useMemo(() => ({ name: 'happy' }), []);
+function Get({ id, onClose }) {
+  const emoji = isEmojiPrize(id);
+  const ref = React.useRef(null);
+  React.useEffect(() => { // 取った景品を大きく、くるくる回して見せる
+    let dead = false, raf = 0, stop = () => {};
+    import('three').then((THREE) => {
+      if (dead || !ref.current) return;
+      const el = ref.current, w = el.clientWidth, h = el.clientHeight;
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h);
+      el.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xfffaf0, 0xbdb39f, 1.1));
+      const l = new THREE.DirectionalLight(0xffffff, 1.6); l.position.set(2, 4, 5); scene.add(l);
+      const cam = new THREE.PerspectiveCamera(30, w / h, 0.1, 50); cam.position.set(0, 0.5, 4.2); cam.lookAt(0, 0, 0);
+      const m = makePrize(THREE, id); scene.add(m);
+      const t0 = performance.now();
+      const loop = () => {
+        if (dead) return;
+        const t = (performance.now() - t0) / 1000;
+        m.rotation.y = Math.sin(t * 1.3) * 0.7; m.position.y = Math.abs(Math.sin(t * 3)) * 0.18 - 0.05;
+        renderer.render(scene, cam); raf = requestAnimationFrame(loop);
+      };
+      loop();
+      stop = () => { renderer.dispose(); renderer.domElement.remove(); };
+    });
+    return () => { dead = true; cancelAnimationFrame(raf); stop(); };
+  }, [id]);
   return (
-    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 7, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(247,244,236,.72)', cursor: 'pointer' }}>
+    <div onClick={emoji ? () => onClose(true) : undefined} style={{ position: 'absolute', inset: 0, zIndex: 7, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(247,244,236,.72)', cursor: 'pointer' }}>
       <div style={{ fontFamily: "'Archivo',sans-serif", fontWeight: 900, fontSize: 64, color: '#1b1b18', textShadow: '4px 4px 0 #c4f000' }}>GET!</div>
-      <DogModel act={act} times={2} style={{ height: '42%' }} />
-      <div style={{ marginTop: 10, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🟢 決定でとじる</div>
+      <div ref={ref} style={{ width: 'min(80%, 420px)', height: '38%' }} />
+      <div style={{ fontSize: 26, fontWeight: 900, color: '#1b1b18' }}>{prizeName(id)}</div>
+      {emoji ? (<>
+        <div style={{ marginTop: 6, fontSize: 17, fontWeight: 700, color: '#55554e' }}>これから記録すると、この絵文字がふわふわになるよ</div>
+        <div style={{ marginTop: 14, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🟢 決定でとじる</div>
+      </>) : (<>
+        <div style={{ marginTop: 6, fontSize: 20, fontWeight: 900, color: '#1b1b18' }}>いぬに着せる？</div>
+        <div style={{ marginTop: 4, fontSize: 15, fontWeight: 700, color: '#55554e' }}>着せると、毎日いぬがランダムに着がえるよ</div>
+        <div style={{ display: 'flex', gap: 12, marginTop: 14 }}>
+          <button onClick={() => onClose(true)} style={{ border: 'none', borderRadius: 999, background: '#c4f000', color: '#1b1b18', padding: '12px 28px', fontSize: 19, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>🟢 着せる</button>
+          <button onClick={() => onClose(false)} style={{ border: 'none', borderRadius: 999, background: '#fff', color: '#1b1b18', padding: '12px 24px', fontSize: 17, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 8px rgba(27,27,24,.15)' }}>着せない<span className="keyhint">Esc</span></button>
+        </div>
+      </>)}
     </div>
   );
 }

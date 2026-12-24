@@ -10,7 +10,8 @@ import HomeEx from './screens/HomeEx'; // 卒展のホーム（Figma 卒展/ホ�
 import Bookshelf from './screens/Bookshelf';
 import ShelfEx from './screens/ShelfEx'; // 卒展の本棚（Figma 卒展/本棚）。縦のとき
 import Record, { actDrop } from './screens/Record';
-import Crane from './screens/Crane'; // ミニゲーム: やるきーぬキャッチャー（C キー・ゲージのボタン）
+import Crane from './screens/Crane';
+import { clearItems } from './items'; // ミニゲーム: やるきーぬキャッチャー（C キー・ゲージのボタン）
 import QRCode from 'qrcode';
 import { watchPostsKeep, postDrop, makeToken, NFC_MOOD, NFC_WAIT_MS } from './posts';
 import { addPost, addRecord, sampleFor, homeRows, slotNow, todayStr, shiftDate, WD, exhibitDayLabel } from './exhibit';
@@ -404,7 +405,7 @@ export default function Interactive() {
     const s = sim.current; if (!s) return;
     clearPile();
     nfcWaitRef.current = []; setNfcN(0); nfcArmRef.current = 0;
-    setMine([]); setLastRec(null); setHomeDate(null); setBookFav({}); setBookDiary({}); setPostSince(Date.now()); setCoins(0); // 次の来場者のために今日の記録も消す（前のスマホの投稿も受け取らない）
+    setMine([]); setLastRec(null); setHomeDate(null); setBookFav({}); setBookDiary({}); setPostSince(Date.now()); setCoins(0); clearItems(); // 次の来場者のために今日の記録も消す（前のスマホの投稿も受け取らない）
   };
 
   React.useEffect(() => {

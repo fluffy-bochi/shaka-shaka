@@ -5,6 +5,8 @@
    - 読み込み中・失敗したとき・WebGL が使えないときは透過PNG（dog_3d.png）を出しておく
    - 古い iPad Pro でも重くならないように、画素数は最大2倍・動きは30コマ/秒・pause 中はかかない
    three.js は大きいので、はじめて使うときに読み込む */
+import { makePrize } from './plush';
+import { todayOutfit } from './items';
 export const DOG_PNG = '/chara/dog_3d.png';
 export const DOG_RATIO = 456 / 700; // 絵の 横 / 縦
 const FADE = 0.35; // モーションの切りかえ（秒）
@@ -130,6 +132,35 @@ export function eyeFixer(model, gltf) {
 /* 返り値: { play(name, times), setBase(name), pause(bool), busy(), dispose() }。読み込み前に呼んでも、読み込み後に反映する */
 /* wide: 絵の四角より横に広くかく（横を向いたり転がったりしてもはみ出さないように。大きさは同じ）
    frame: 'face' で顔のアップ（中継のワイプ用） */
+/* 服・アクセを骨につける（plush.js の形をそのまま使う）。どこにどの大きさでつけるかは ATTACH */
+const ATTACH = { // 骨からの位置。頭は大きい（半径 約0.95）・胴は半径 約0.65
+  hat: { bone: 'head', pos: [0, 1.4, 0.12], rot: [-0.18, 0, 0], s: 1.55 },
+  muffler: { bone: 'body', pos: [0, 0.25, 0.02], rot: [0, 0, 0], s: 1.85 },
+  knit: { bone: 'body', pos: [0, 0.35, 0], rot: [0, 0, 0], s: 1.6 },
+  coat: { bone: 'body', pos: [0, 0.47, 0], rot: [0, 0, 0], s: 1.5 },
+};
+function dressDog(THREE, model) {
+  const ids = todayOutfit();
+  if (!ids.length) return;
+  const bones = {}; model.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+  for (const id of ids) {
+    if (id === 'boots') { // 左右の足に1つずつ
+      for (const side of ['L', 'R']) {
+        const b = bones['foot' + side] || bones['foot.' + side]; if (!b) continue; // three.js は名前の . をとる
+        const one = makePrize(THREE, 'boots').children[side === 'L' ? 1 : 0];
+        one.position.set(0, 0.46, 0.06); one.rotation.set(0, 0, 0); one.scale.setScalar(1.3);
+        b.add(one);
+      }
+      continue;
+    }
+    const at = ATTACH[id], b = at && bones[at.bone]; if (!b) continue;
+    const o = makePrize(THREE, id);
+    o.position.fromArray(at.pos); o.rotation.fromArray(at.rot); o.scale.setScalar(at.s);
+    o.traverse((m) => { if (m.isMesh) m.frustumCulled = false; });
+    b.add(o);
+  }
+}
+
 export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
   const img = document.createElement('img');
   img.src = DOG_PNG; img.alt = '';
@@ -183,6 +214,7 @@ export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
     mixer.update(0); fixEyes();
     // 正面から全身が入るように（体を動かす分すこし余白）。大きさは idle の最初のポーズで決める
     const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    try { dressDog(THREE, model); } catch (e) { console.warn('dressDog', e); } // 今日の服（クレーンゲームで取って「着せる」にしたもの）。大きさの計算のあとにつける
     const camera = new THREE.PerspectiveCamera(20, 1, 0.01, 100);
     const fit = () => {
       const w = el.clientWidth || 1, h = el.clientHeight || 1;
@@ -215,7 +247,7 @@ export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
       draw();
     };
     raf = requestAnimationFrame(tick);
-  }).catch(() => { /* 絵のまま */ });
+  }).catch((e) => { console.warn('mountDog', e); /* 絵のまま */ });
   const ctl = {
     paused: () => paused,
     play(name, times) { if (api) api.play(name, times); else want.once = { name, times }; },
