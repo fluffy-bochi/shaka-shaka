@@ -10,7 +10,7 @@ export const DOG_RATIO = 456 / 700; // 絵の 横 / 縦
 const FADE = 0.35; // モーションの切りかえ（秒）
 
 let modelP = null; // モデルは1回だけ読み込んで、表示する場所ごとに複製する
-function loadModel() {
+export function loadModel() {
   if (!modelP) {
     modelP = Promise.all([import('three'), import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/utils/SkeletonUtils.js')])
       .then(([THREE, { GLTFLoader }, SkeletonUtils]) => new Promise((res, rej) => new GLTFLoader().load('/models/corgi_motions.glb', (g) => res({ THREE, SkeletonUtils, gltf: g }), undefined, rej)));
@@ -75,7 +75,7 @@ const POSES = {
       'arm.L': { r: arm(bp, 0.55 * s) }, 'arm.R': { r: arm(bp, -0.55 * s) },
       'foot.L': { r: [-0.5 * s, 0, 0] }, 'foot.R': { r: [0.5 * s, 0, 0] }, tail: { r: [0.3, 0.5 * s, 0] } }; } },
 };
-function makeClips(THREE, model) {
+export function makeClips(THREE, model) {
   const bones = []; model.traverse(o => { if (o.isBone) bones.push(o); });
   const key = (n) => n.replace(/[.\s]/g, ''); // three.js は名前の「.」を消す（arm.L → armL）
   const rest = Object.fromEntries(bones.map(b => [b.name, { q: b.quaternion.clone(), p: b.position.clone(), s: b.scale.clone() }]));
@@ -110,7 +110,7 @@ function makeClips(THREE, model) {
    モデルでは、ふだんのハイライト（hl）は目の前、しいたけ（spark）は頭の中に隠れていて、happy などで位置を入れかえている。
    そのまま切りかえると途中で両方とも頭の中に入ってハイライトが消えるので、毎コマ「どれくらいしいたけか（k）」を spark の位置から求めて、
    ハイライトを黒目の真ん中（しいたけの場所）へ動かしながら小さく、同じ場所でしいたけを大きくする（形がかわっていくように見える） */
-function eyeFixer(model, gltf) {
+export function eyeFixer(model, gltf) {
   const bones = {}; model.traverse(o => { if (o.isBone) bones[o.name.replace(/[.\s]/g, '')] = o; });
   const happy = gltf.animations.find(c => c.name === 'happy');
   const sides = ['L', 'R'].map(S => {

@@ -10,6 +10,7 @@ import HomeEx from './screens/HomeEx'; // 卒展のホーム（Figma 卒展/ホ�
 import Bookshelf from './screens/Bookshelf';
 import ShelfEx from './screens/ShelfEx'; // 卒展の本棚（Figma 卒展/本棚）。縦のとき
 import Record, { actDrop } from './screens/Record';
+import Crane, { CoinPill } from './screens/Crane'; // ミニゲーム: やるきーぬキャッチャー（C キー・ゲージのボタン）
 import QRCode from 'qrcode';
 import { watchPostsKeep, postDrop, makeToken, NFC_MOOD, NFC_WAIT_MS } from './posts';
 import { addPost, addRecord, sampleFor, homeRows, slotNow, todayStr, shiftDate, WD, exhibitDayLabel } from './exhibit';
@@ -43,6 +44,8 @@ const KEY_MOTION = { '😫': 'sad', '😟': 'sad', '😐': 'nod', '🙂': 'happy
 const FULL_LINES = ['きゅうくつだよー', 'うもれちゃう…', 'ボクと遊ぼうよー'];
 const DOG_LINE_MS = 7000; // ひとことを変える間隔
 const DOG_H = 0.36; // やるきーぬ（3D）の高さ（箱の幅に対して）
+const COIN_PER_RECORD = 3; // 1回記録するともらえるコイン
+const POSTS_ON = false; // スマホでつぶやく（QR・受け取り）。12-24 にやめた
 const IDLE_MS = 5 * 60000; // この間なにも操作がなければゲージ（シャカシャカ）の画面に戻す
 const FILL_UNIT = 100; // 卒展: 箱からやるきーぬのぶんを抜いた広さが、この個数でいっぱい（本体のシャカは125）
 const DOG_FILL = 0.63; // やるきーぬが四角（高さ×幅）のうち、体で埋まっている割合のめやす
@@ -100,8 +103,9 @@ export default function Interactive() {
   const homeDateRef = React.useRef(homeDate); homeDateRef.current = homeDate;
   const [bookFav, setBookFav] = React.useState(saved0.bookFav || {});
   const [bookDiary, setBookDiary] = React.useState(saved0.bookDiary || {});
+  const [coins, setCoins] = React.useState(saved0.coins || 0); // 記録するともらえるコイン（クレーンゲームで1回1枚）
   const [postSince, setPostSince] = React.useState(saved0.postSince || Date.now()); // この時刻より後のスマホの投稿を受け取る（リセットで今に）
-  React.useEffect(() => { saveJSON(DATA_KEY, { mine, lastRec, bookFav, bookDiary, postSince }); }, [mine, lastRec, bookFav, bookDiary, postSince]);
+  React.useEffect(() => { saveJSON(DATA_KEY, { mine, lastRec, bookFav, bookDiary, postSince, coins }); }, [mine, lastRec, bookFav, bookDiary, postSince, coins]);
   // スマホの投稿画面のQRコード（ゲージの右上）
   const [qr, setQr] = React.useState('');
   // ゲージの日付と大きい時計（本体のシャカ画面と同じ）
@@ -112,7 +116,7 @@ export default function Interactive() {
   React.useEffect(() => { const t = setInterval(() => setSound(soundReady()), 1000); return () => clearInterval(t); }, []);
   // QRコードの中身（しるしつき）は1分ごとに作り直す。古いリンクやリロードでは投稿できない（PostForm.jsx）
   React.useEffect(() => {
-    if (__ESP32__) return undefined; // ESP32 版はインターネットがないのでスマホの投稿（QR）は出さない
+    if (__ESP32__ || !POSTS_ON) return undefined; // ESP32 版はインターネットがないのでスマホの投稿（QR）は出さない
     const mk = () => QRCode.toDataURL(location.origin + '/?post=' + makeToken(), { margin: 1, width: 320 }).then(setQr).catch(() => {});
     mk(); const t = setInterval(mk, 60000); return () => clearInterval(t);
   }, []);
@@ -313,6 +317,7 @@ export default function Interactive() {
     const md = { g: r.mood.g, n: r.mood.n, rec: !!r.mood.rec }, ad = actDrop(r.act, r.type);
     setTimeout(() => { fall(md.g, md.n, md.rec); setTimeout(() => fall(ad.g, ad.n, ad.rec), 350); }, 250);
     setMine(l => addRecord(l, r, md, ad));
+    setCoins(n => n + COIN_PER_RECORD); // 記録したらコイン
   }, [fall]);
   const onRecordClose = React.useCallback(() => setTab('gauge'), []);
   // スマホからの投稿を受け取って、ゲージに降らせてホームに載せる（同じ投稿は1回だけ）
@@ -351,7 +356,7 @@ export default function Interactive() {
     }, 10000);
     return () => clearInterval(t);
   }, []);
-  React.useEffect(() => watchPostsKeep(postSince, receivePost, (e) => console.warn('[sotsuten] posts', e && e.code)), [postSince, receivePost]);
+  React.useEffect(() => (POSTS_ON ? watchPostsKeep(postSince, receivePost, (e) => console.warn('[sotsuten] posts', e && e.code)) : undefined), [postSince, receivePost]);
   // 確認用（URL に ?debug のときだけ）: window.__post('テキスト', 顔1〜5) でスマホの投稿が届いたのと同じ動き
   React.useEffect(() => {
     if (!new URLSearchParams(location.search).has('debug')) return undefined;
@@ -393,19 +398,20 @@ export default function Interactive() {
     const s = sim.current; if (!s) return;
     clearPile();
     nfcWaitRef.current = []; setNfcN(0); nfcArmRef.current = 0;
-    setMine([]); setLastRec(null); setHomeDate(null); setBookFav({}); setBookDiary({}); setPostSince(Date.now()); // 次の来場者のために今日の記録も消す（前のスマホの投稿も受け取らない）
+    setMine([]); setLastRec(null); setHomeDate(null); setBookFav({}); setBookDiary({}); setPostSince(Date.now()); setCoins(0); // 次の来場者のために今日の記録も消す（前のスマホの投稿も受け取らない）
   };
 
   React.useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (tabRef.current === 'record') return; // 記録画面（Record.jsx）が受け取る
+      if (tabRef.current === 'crane' && e.key !== 'Escape' && e.key !== 'Backspace') return; // クレーンゲーム（Crane.jsx）が受け取る（戻るだけここ）
       if (e.key === 'Enter' && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) {
         e.preventDefault(); if (tabRef.current !== 'home') setTab('record'); return; // タイムラインでは決定は何もしない // Enter（やるきーぬのウィンドウの「記録する」）で記録画面を開く
       }
       const tg = e.target && e.target.tagName;
       if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return; // 本棚の日記を書いているとき
-      const nav = { KeyB: 'book', KeyH: 'home', KeyG: 'gauge' }[e.code] || { b: 'book', h: 'home', g: 'gauge' }[(e.key || '').toLowerCase()];
+      const nav = { KeyB: 'book', KeyH: 'home', KeyG: 'gauge', KeyC: 'crane' }[e.code] || { b: 'book', h: 'home', g: 'gauge', c: 'crane' }[(e.key || '').toLowerCase()];
       if (nav && !e.repeat) { e.preventDefault(); setTab(nav); return; }
       if ((e.code === 'KeyF' || e.key === 'f' || e.key === 'F') && !e.repeat) { e.preventDefault(); toggleFull(); return; }
       if ((e.code === 'KeyR' || e.key === 'r' || e.key === 'R') && !e.repeat) { e.preventDefault(); shake(); return; }
@@ -421,7 +427,7 @@ export default function Interactive() {
   }, [shake]);
   // コントローラー（gamepad.js）: スティック＝カーソル・A＝決定・B＝戻る・Y＝シャカシャカ
   const angleRef = React.useRef(0); angleRef.current = angle;
-  React.useEffect(() => startGamepad({ isRecord: () => tabRef.current === 'record', stickMode: () => ({ home: 'timeline', book: 'shelf' })[tabRef.current] || null, angle: () => angleRef.current }), []);
+  React.useEffect(() => startGamepad({ isRecord: () => tabRef.current === 'record', stickMode: () => ({ home: 'timeline', book: 'shelf', crane: 'crane' })[tabRef.current] || null, angle: () => angleRef.current }), []);
   React.useEffect(() => startEsp32(), []); // ESP32（Wi-Fi）のボタン: B1＝R・B4＝Enter・上下左右＝カーソル（esp32ws.js）
 
   /* ---- ホーム・本棚（本体の画面をそのまま使う）に渡す値 ---- */
@@ -467,18 +473,26 @@ export default function Interactive() {
           <div style={{ fontFamily: "'Archivo',sans-serif", fontWeight: 800, fontSize: 118, lineHeight: 1, letterSpacing: '.01em', marginTop: 12, /* 本体(68)とロック画面くらい(168)の間 */ color: count0 >= 90 ? '#fff' : '#1b1b18', textShadow: count0 >= 90 ? '0 2px 10px rgba(27,27,24,.35)' : 'none', transition: 'color .3s' }}>{clock}</div>
         </div>
       )}
-      {tab === 'gauge' && qr && (
+      {POSTS_ON && tab === 'gauge' && qr && (
         <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 2, background: '#fff', borderRadius: 14, padding: '8px 8px 6px', boxShadow: '0 2px 10px rgba(27,27,24,.12)', textAlign: 'center', pointerEvents: 'none' }}>
           <img src={qr} alt="" style={{ display: 'block', width: 112, height: 112 }} />
           <div style={{ fontSize: 11, fontWeight: 800, marginTop: 4 }}>スマホでつぶやく</div>
         </div>
       )}
-      {pc && tab !== 'record' && (
+      {POSTS_ON && pc && tab !== 'record' && (
         <button onClick={(e) => { e.currentTarget.blur(); acceptNfc(); }} style={{ position: 'absolute', top: tab === 'gauge' && qr ? 178 : 12, right: 12, zIndex: 6, display: 'flex', alignItems: 'center', gap: 8, border: 'none', borderRadius: 999, background: nfcN ? '#1b1b18' : '#fff', color: nfcN ? '#fff' : '#1b1b18', padding: '8px 14px', fontSize: 13, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.12)' }}>
           📱 受け取る{nfcN > 0 && <span style={{ background: '#c4f000', color: '#2f3a00', borderRadius: 999, minWidth: 20, padding: '0 6px', fontSize: 12 }}>{nfcN}</span>}<span className="keyhint">Space</span>
         </button>
       )}
-      {tab !== 'gauge' && pendingN > 0 && (
+      {tab !== 'record' && tab !== 'crane' && (
+        <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 7, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <CoinPill n={coins} />
+          <button onClick={(e) => { e.currentTarget.blur(); setTab('crane'); }} style={{ display: 'flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 999, background: '#1b1b18', color: '#fff', padding: '9px 16px', fontSize: 15, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.18)' }}>
+            🕹️ ゲームへ<span className="keyhint" style={{ color: '#c4f000' }}>C</span>
+          </button>
+        </div>
+      )}
+      {POSTS_ON && tab !== 'gauge' && pendingN > 0 && (
         <div style={{ position: 'absolute', left: '50%', top: 16, transform: 'translateX(-50%)', zIndex: 6, display: 'flex', alignItems: 'center', gap: 10, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 20px', fontSize: 15, fontWeight: 800, whiteSpace: 'nowrap', boxShadow: '0 6px 18px rgba(27,27,24,.25)', pointerEvents: 'none' }}>
           📱 スマホのつぶやきが{pendingN}件届いています・ゲージ画面にもどると降ってきます<span className="keyhint" style={{ color: '#c4f000' }}>G</span>
         </div>
@@ -488,6 +502,7 @@ export default function Interactive() {
           {homeV && <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}><HomeEx v={homeV} /></div>}
           {bookV && (bookV.land ? <Bookshelf key="land" v={bookV} /> : <ShelfEx entries={entries} wake={sample.wake} />)}
           {tab === 'record' && <div style={{ position: 'relative', flex: 1, minHeight: 0 }}><Record onDone={onRecordDone} onClose={onRecordClose} /></div>}
+          {tab === 'crane' && <Crane coins={coins} spend={() => setCoins(n => Math.max(0, n - 1))} onBack={() => setTab('gauge')} />}
         </div>
       )}
     </div>
@@ -523,7 +538,13 @@ export default function Interactive() {
   const footH = pc ? mBot : IPAD_FOOT_H;
   const navIcon = Math.round(Math.max(23, Math.min(56, footH * 0.24)));
   const navLabel = Math.round(Math.max(10, Math.min(22, footH * (pc ? 0.09 : 0.2))));
-  const footer = (
+  const footer = tab === 'crane' ? (
+    <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: navLabel * 1.4, background: '#fff', borderTop: '1px solid #efece3', fontSize: navLabel, fontWeight: 800, color: '#55554e', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
+      {[['🕹️', 'スティック', 'うごかす'], ['🟢', '決定', 'おとす（コイン1枚）'], ['↩︎', '戻る', 'やめる']].map(([ic, k, t]) => (
+        <span key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap' }}><span style={{ fontSize: '1.3em' }}>{ic}</span><b style={{ color: '#1b1b18' }}>{k}</b>{t}</span>
+      ))}
+    </div>
+  ) : (
     <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'stretch', background: '#fff', borderTop: '1px solid #efece3', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
       {[['book', 'auto_stories', '記録の本棚', 'B', '#c4f000', '#2f3a00'], ['home', 'home', 'タイムライン', 'H', '#1b1b18', '#fff'], ['gauge', 'blur_on', 'ゲージ', 'G', '#f0c24b', '#5a4300']].map(([id, ic, n, key, bg, ink]) => { const on = tab === id; return (
         <div key={ic} onClick={() => setTab(id)} style={{ cursor: 'pointer', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: navLabel * 0.4, fontSize: navLabel, fontWeight: 700, background: on ? bg : 'transparent', color: on ? ink : '#8a8a82' }}>
