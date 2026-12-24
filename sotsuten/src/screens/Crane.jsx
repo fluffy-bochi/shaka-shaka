@@ -265,11 +265,11 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
             for (const p of prizes) {
               if (p.gone) continue;
               const d = Math.hypot(p.x - c.x, p.z - c.z), dy = c.y - p.y;
-              if (d < R * 1.05 && dy > 0.3 && dy < 1.6 && d < bd) { bd = d; best = p; }
+              if (d < R * 1.35 && dy > 0.2 && dy < 1.8 && d < bd) { bd = d; best = p; }
             }
             if (best) {
-              const k = 1 - bd / (R * 1.05); // 1＝まん中
-              const chance = 0.15 + 0.75 * k * k;
+              const k = 1 - bd / (R * 1.35); // 1＝まん中
+              const chance = 0.5 + 0.48 * k; // 12-24: 弱すぎた → まん中ならほぼ取れる・はしでも半分
               c.held = best; best.play('happy');
               c.slipAt = Math.random() < chance ? Infinity : 0.3 + Math.random() * 0.7;
             }
