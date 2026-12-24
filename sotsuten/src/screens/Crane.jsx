@@ -22,6 +22,7 @@ const CH = { x0: -HW, x1: -2.3, z0: 0.5, z1: HD, wall: 1.1 }; // 取り出し口
 const HOME = { x: (CH.x0 + CH.x1) / 2 + 0.1, z: (CH.z0 + CH.z1) / 2 };
 const MOVE = 3.2, DOWN_V = 3.6, UP_V = 3.0; // アームの速さ（1秒あたり）
 const GRAV = 16;
+const LIMIT = 30; // アームを動かしはじめてから、この秒数で勝手におりる（決定を押したのと同じ）
 const INK = 0x1b1b18, LIME = 0xc4f000;
 const BASES = ['idle', 'idle', 'relax', 'nap', 'ball', 'sad', 'think'];
 
@@ -30,6 +31,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
   const [win, setWin] = React.useState(0);
   const [msg, setMsg] = React.useState('');
   const [ready, setReady] = React.useState(false);
+  const [sec, setSec] = React.useState(null); // のこり秒（動かしはじめてから）
   const coinRef = React.useRef(coins); coinRef.current = coins;
   const spendRef = React.useRef(spend); spendRef.current = spend;
   const recRef = React.useRef(onRecord); recRef.current = onRecord;
@@ -181,7 +183,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         if (c.state !== 'idle') return;
         if (coinRef.current <= 0) { if (msgRef.current === 'nocoin') { if (recRef.current) recRef.current(); } else setMsg('nocoin'); return; } // もう一度決定＝記録へ
         if (spendRef.current) spendRef.current(); setMsg('');
-        c.state = 'down';
+        c.state = 'down'; c.timerAt = 0; setSec(null);
       };
       const inChuteXZ = (x, z, m = 0) => x < CH.x1 + m && z > CH.z0 - m;
       const physics = (dt) => {
@@ -250,6 +252,13 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
           let dx = keys.r - keys.l, dz = keys.d - keys.u;
           if (!dx && Math.abs(stickState.x) > 0.2) dx = stickState.x;
           if (!dz && Math.abs(stickState.y) > 0.2) dz = stickState.y;
+          if ((dx || dz) && !c.timerAt && coinRef.current > 0) c.timerAt = performance.now(); // 動かしはじめた
+          if (c.timerAt) {
+            const left = LIMIT - (performance.now() - c.timerAt) / 1000;
+            const n = Math.max(0, Math.ceil(left));
+            if (n !== c.secShown) { c.secShown = n; setSec(n); }
+            if (left <= 0) { drop(); return; } // 時間切れ: 勝手に決定
+          }
           c.x = Math.max(-HW + 0.6, Math.min(HW - 0.6, c.x + dx * MOVE * dt));
           c.z = Math.max(-HD + 0.6, Math.min(HD - 0.6, c.z + dz * MOVE * dt));
           c.open += (0.5 - c.open) * Math.min(1, dt * 6);
@@ -355,6 +364,9 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         <span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る<span className="keyhint">Esc</span>
       </button>
       <div style={{ position: 'absolute', right: 14, top: 14, zIndex: 5 }}><CoinPill n={coins} /></div>
+      {sec != null && (
+        <div style={{ position: 'absolute', left: '50%', top: 14, transform: 'translateX(-50%)', zIndex: 5, minWidth: 64, textAlign: 'center', background: sec <= 5 ? '#e5484d' : '#fff', color: sec <= 5 ? '#fff' : ink, borderRadius: 999, padding: '6px 18px', fontFamily: "'Space Mono',monospace", fontSize: 26, fontWeight: 700, boxShadow: '0 2px 10px rgba(27,27,24,.15)', pointerEvents: 'none' }}>{sec}</div>
+      )}
       {msg === 'nocoin' && (
         <div style={{ position: 'absolute', left: '50%', top: '34%', transform: 'translate(-50%,-50%)', zIndex: 6, background: '#fff', borderRadius: 26, padding: '26px 32px 22px', textAlign: 'center', boxShadow: '0 10px 40px rgba(27,27,24,.3)', minWidth: 300 }}>
           <div style={{ fontSize: 24, fontWeight: 900 }}>コインがなくなったよ</div>
