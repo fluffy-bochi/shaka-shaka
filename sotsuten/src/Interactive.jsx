@@ -10,7 +10,7 @@ import HomeEx from './screens/HomeEx'; // 卒展のホーム（Figma 卒展/ホ�
 import Bookshelf from './screens/Bookshelf';
 import ShelfEx from './screens/ShelfEx'; // 卒展の本棚（Figma 卒展/本棚）。縦のとき
 import Record, { actDrop } from './screens/Record';
-import Crane, { CoinPill } from './screens/Crane'; // ミニゲーム: やるきーぬキャッチャー（C キー・ゲージのボタン）
+import Crane from './screens/Crane'; // ミニゲーム: やるきーぬキャッチャー（C キー・ゲージのボタン）
 import QRCode from 'qrcode';
 import { watchPostsKeep, postDrop, makeToken, NFC_MOOD, NFC_WAIT_MS } from './posts';
 import { addPost, addRecord, sampleFor, homeRows, slotNow, todayStr, shiftDate, WD, exhibitDayLabel } from './exhibit';
@@ -507,12 +507,13 @@ export default function Interactive() {
         </div>
       )}
       {tab !== 'record' && tab !== 'crane' && (
-        <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 7, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <CoinPill n={coins} />
-          <button onClick={(e) => { e.currentTarget.blur(); goGame(); }} style={{ display: 'flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 999, background: '#1b1b18', color: '#fff', padding: '9px 16px', fontSize: 15, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.18)' }}>
-            🕹️ ゲームへ<span className="keyhint" style={{ color: '#c4f000' }}>C</span>
-          </button>
-        </div>
+        <button onClick={(e) => { e.currentTarget.blur(); goGame(); }} style={{ position: 'absolute', top: 12, right: 12, zIndex: 7, display: 'flex', alignItems: 'stretch', padding: 0, border: 'none', borderRadius: 999, overflow: 'hidden', background: '#1b1b18', fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.18)' }}>
+          {/* コインの数とゲームへを1つのボタンに */}
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#fff', color: '#1b1b18', margin: 3, borderRadius: 999, padding: '4px 12px 4px 5px', fontSize: 17, fontWeight: 900, fontFamily: "'Space Mono',monospace" }}>
+            <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#f0c24b', border: '2.5px solid #1b1b18', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontFamily: "'Archivo',sans-serif" }}>C</span>{coins}
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#fff', padding: '0 16px 0 8px', fontSize: 15, fontWeight: 900 }}>🕹️ ゲームへ<span className="keyhint" style={{ color: '#c4f000' }}>C</span></span>
+        </button>
       )}
       {POSTS_ON && tab !== 'gauge' && pendingN > 0 && (
         <div style={{ position: 'absolute', left: '50%', top: 16, transform: 'translateX(-50%)', zIndex: 6, display: 'flex', alignItems: 'center', gap: 10, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 20px', fontSize: 15, fontWeight: 800, whiteSpace: 'nowrap', boxShadow: '0 6px 18px rgba(27,27,24,.25)', pointerEvents: 'none' }}>
