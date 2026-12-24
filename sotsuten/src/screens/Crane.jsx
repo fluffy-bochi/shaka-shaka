@@ -36,6 +36,10 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
   const spendRef = React.useRef(spend); spendRef.current = spend;
   const recRef = React.useRef(onRecord); recRef.current = onRecord;
   const msgRef = React.useRef(''); msgRef.current = msg;
+  const [getOn, setGetOn] = React.useState(false); // GET! の画面（決定でとじる）
+  const getRef = React.useRef(false); getRef.current = getOn;
+  const closeGet = () => { getRef.current = false; setGetOn(false); setMsg((m) => (m === 'GET!' ? '' : m)); };
+  const closeRef = React.useRef(closeGet); closeRef.current = closeGet;
 
   React.useEffect(() => {
     const wrap = wrapRef.current;
@@ -46,7 +50,11 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       const v = e.type === 'keydown' ? 1 : 0;
       const m = { ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd' }[e.key];
       if (m) { keys[m] = v; e.preventDefault(); return; }
-      if (e.key === 'Enter' && v && !e.repeat) { e.preventDefault(); if (drop) drop(); }
+      if (e.key === 'Enter' && v && !e.repeat) {
+        e.preventDefault();
+        if (getRef.current) { closeRef.current(); return; } // GET! が出ていたら、とじるだけ
+        if (drop) drop();
+      }
     };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
 
@@ -233,7 +241,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         for (const p of prizes) {
           if (!p.gone && p.inChute && p.y < -1.2) {
             p.gone = true; p.holder.visible = false;
-            setWin((n) => n + 1); setMsg('GET!');
+            setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
             setTimeout(() => { if (dead) return; spawnPos(p, true); p.holder.visible = true; p.play(p.base); }, 2400);
           }
         }
@@ -252,6 +260,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
           let dx = keys.r - keys.l, dz = keys.d - keys.u;
           if (!dx && Math.abs(stickState.x) > 0.2) dx = stickState.x;
           if (!dz && Math.abs(stickState.y) > 0.2) dz = stickState.y;
+          if (getRef.current) { dx = 0; dz = 0; } // GET! の画面中は動かさない
           if ((dx || dz) && !c.timerAt && coinRef.current > 0) c.timerAt = performance.now(); // 動かしはじめた
           if (c.timerAt) {
             const left = LIMIT - (performance.now() - c.timerAt) / 1000;
@@ -379,7 +388,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
           {msg}
         </div>
       )}
-      {win > 0 && <Get key={win} onEnd={() => setMsg((m) => (m === 'GET!' ? '' : m))} />}
+      {getOn && <Get key={win} onClose={closeGet} />}
     </div>
   );
 }
@@ -394,13 +403,13 @@ export function CoinPill({ n }) {
 }
 
 /* GET したときのお祝い: 3Dのやるきーぬがよろこぶ */
-function Get({ onEnd }) {
-  React.useEffect(() => { const t = setTimeout(onEnd, 2600); return () => clearTimeout(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+function Get({ onClose }) {
   const act = React.useMemo(() => ({ name: 'happy' }), []);
   return (
-    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(247,244,236,.72)', pointerEvents: 'none' }}>
+    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 7, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(247,244,236,.72)', cursor: 'pointer' }}>
       <div style={{ fontFamily: "'Archivo',sans-serif", fontWeight: 900, fontSize: 64, color: '#1b1b18', textShadow: '4px 4px 0 #c4f000' }}>GET!</div>
       <DogModel act={act} times={2} style={{ height: '42%' }} />
+      <div style={{ marginTop: 10, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🟢 決定でとじる</div>
     </div>
   );
 }
