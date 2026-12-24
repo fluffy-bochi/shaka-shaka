@@ -7,6 +7,8 @@
    キーやマウスの操作と同じ事件（keydown / pointermove / click）を作って送るので、画面の側は今までのキー操作のまま
    ESP32 の手作りコントローラー（Bluetooth キーボードとしてつなぐ）: W/A/S/D＝スティック（上/左/下/右・押している間カーソルが動く）／O＝A（クリック）
    ESP32 のスケッチ: ~/Documents/Arduino/sotsuten_controller/sotsuten_controller.ino */
+/* ミニゲーム（Crane.jsx）が読む: いまのスティックの左右（-1〜1）。stickMode() が 'crane' のときだけ入る */
+export const stickState = { x: 0, y: 0 };
 const BTN = { B: 0, A: 1, Y: 2, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 const DEAD = 0.18; // スティックの遊び
 const SPEED = 1.1; // いちばん倒したときのカーソルの速さ（画面の短いほう ÷ 秒）
@@ -81,7 +83,7 @@ export function startGamepad({ isRecord, stickMode = () => null, angle }) {
     for (const c in { ...held, ...tap }) { kx += KEY_STICK[c][0]; ky += KEY_STICK[c][1]; }
     for (const c in tap) delete tap[c];
     const keyStick = !!(kx || ky);
-    if (!gp && !keyStick && !kClick) return;
+    if (!gp && !keyStick && !kClick) { stickState.x = 0; stickState.y = 0; return; }
     const b = (i) => !!(gp && gp.buttons[i] && gp.buttons[i].pressed);
     const down = (i) => b(i) && !prev[i];
     const rec = isRecord(), mode = rec ? null : stickMode(), tl = !!mode; // tl: スティックを矢印にする画面（カーソルなし・A なし）
@@ -101,6 +103,16 @@ export function startGamepad({ isRecord, stickMode = () => null, angle }) {
     if (!sx && !sy && rec && (mag > 0.5 || keyStick)) { sx = lx; sy = ly; }
     if (!sx && !sy && mode === 'timeline' && (mag > 0.5 || keyStick) && Math.abs(ly) >= Math.abs(lx)) sy = ly; // タイムラインは上下だけ
     if (!sx && !sy && mode === 'shelf' && (mag > 0.5 || keyStick)) { sx = lx; sy = ly; } // 本棚は上下左右
+    if (mode === 'crane') { // クレーンゲーム: スティック・十字キーの左右をそのまま渡す。A＝決定（おとす）
+      stickState.x = sx || (mag > DEAD ? lx : 0);
+      stickState.y = sy || (mag > DEAD ? ly : 0); // 上下＝奥・手前
+      if (down(BTN.A) || kClick) key('Enter');
+      kClick = false;
+      if (down(BTN.B)) key('Escape');
+      prev = {}; if (gp) gp.buttons.forEach((x, i) => { prev[i] = x.pressed; });
+      return;
+    }
+    stickState.x = 0; stickState.y = 0;
     const dir = (sx || sy) ? arrowOf(sx, sy) : null;
     if (dir !== rep.dir) { rep = { dir, at: now + REPEAT0 }; if (dir) key(dir); }
     else if (dir && now >= rep.at) { rep.at = now + REPEAT; key(dir); }
