@@ -322,11 +322,10 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         blob.position.set(c.x, sy, c.z); blob.scale.setScalar(0.75 + Math.min(0.6, gap * 0.08)); blob.material.opacity = Math.max(0.45, 1 - gap * 0.05);
         for (const p of prizes) {
           if (p.gone) continue;
-          // ぬいぐるみの動き: ふだんはゆっくり息をするように・つかまれたらぷるぷる・落ちたらしょんぼり
+          // ぬいぐるみの動き: ふだんはゆっくり息をするように・落ちたらしょんぼり（つかまれても ふるえない）
           p.animT += dt; p.ph += dt;
-          let sq = 1 + Math.sin(p.ph * 2.2) * 0.025, wob = 0, tilt = 0;
-          if (p.anim === 'happy') wob = Math.sin(p.animT * 18) * 0.12;
-          else if (p.anim === 'sad') { tilt = Math.min(0.35, p.animT * 1.2); if (p.animT > 2.5) p.anim = ''; }
+          let sq = c.held === p ? 1 : 1 + Math.sin(p.ph * 2.2) * 0.025, tilt = 0; const wob = 0;
+          if (p.anim === 'sad') { tilt = Math.min(0.35, p.animT * 1.2); if (p.animT > 2.5) p.anim = ''; }
           else if (p.anim === 'wave') { sq = 1 + Math.sin(p.animT * 14) * 0.12 * Math.max(0, 1 - p.animT); if (p.animT > 1) p.anim = ''; }
           p.holder.position.set(p.x, p.y, p.z);
           p.holder.rotation.set(tilt, p.yaw, wob);
@@ -440,7 +439,7 @@ function Get({ id, onClose }) {
       <div ref={ref} style={{ width: 'min(80%, 420px)', height: '38%' }} />
       <div style={{ fontSize: 26, fontWeight: 900, color: '#1b1b18' }}>{prizeName(id)}</div>
       {emoji ? (<>
-        <div style={{ marginTop: 6, fontSize: 17, fontWeight: 700, color: '#55554e' }}>これから記録すると、この絵文字がふわふわになるよ</div>
+        <div style={{ marginTop: 6, fontSize: 17, fontWeight: 700, color: '#55554e' }}>これから記録すると、この絵文字がもこもこになるよ</div>
         <div style={{ marginTop: 14, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🟢 決定でとじる</div>
       </>) : (<>
         <div style={{ marginTop: 6, fontSize: 20, fontWeight: 900, color: '#1b1b18' }}>いぬに着せる？</div>

@@ -1,8 +1,9 @@
 /* クレーンゲームで取ったもの（端末に残す・リセットで消す）
    fluffy: 取ったふわふわ絵文字。取ったときから、その絵文字はアプリのどこでも ふわふわの絵で出る（設定なし）
    wear: 取った服・アクセのうち「着せる」にしたもの。毎日いぬがランダムに着がえる（dog3d.js の mountDog）
-   ふわふわの絵は Fluent の3D絵文字から キャンバスで作る（毛のふち＋フェルトの点々）。ファイルは足さない */
+   もこもこの絵は、絵文字を3Dにふくらませて毛をはやしたもの（mokomoko.js）を透過の写真にしたもの。ファイルは足さない */
 import { fluentSrc0 } from './fluent';
+import { mokoPhoto } from './mokomoko';
 
 const KEY = 'kame_sotsuten_items';
 let st = load();
@@ -26,7 +27,9 @@ export function addFluffy(g) {
 export const wearList = () => st.wear;
 export function addWear(id) { // 着せる: 今日からさっそく着る
   if (!st.wear.includes(id)) st.wear = [...st.wear, id];
-  st.outfit = { date: today(), ids: rollOutfit(st.wear, id) };
+  // 今着ているものはそのまま、新しいのを足す（胴に着るものは入れかえ）
+  const now = st.outfit && st.outfit.date === today() ? st.outfit.ids : [];
+  st.outfit = { date: today(), ids: [...now.filter((i) => i !== id && !(TORSO.includes(id) && TORSO.includes(i))), id] };
   save(); emit();
 }
 export function clearItems() { st = { fluffy: [], wear: [], outfit: null }; save(); emit(); }
@@ -56,7 +59,7 @@ export const fluffySrc = (g) => (hasFluffy(g) && cache[g]) || null;
 export function makeFluffy(g) {
   if (cache[g]) return Promise.resolve(cache[g]);
   if (!making[g]) {
-    making[g] = emojiSource(g).then((img) => { cache[g] = fluffyCanvas(img).toDataURL('image/png'); return cache[g]; });
+    making[g] = emojiSource(g).then((img) => mokoPhoto(img)).then((url) => { cache[g] = url; return url; }); // 3Dのもこもこを写真にする
     making[g].catch(() => { delete making[g]; });
   }
   return making[g];
@@ -81,49 +84,3 @@ export function emojiSource(g) {
 }
 // 起動したら、もっている絵文字のふわふわを作っておく
 setTimeout(() => { st.fluffy.forEach((g) => makeFluffy(g).then(emit, () => {})); }, 0);
-
-/* 毛のふち＋フェルト。返り値はキャンバス（クレーンの景品の模様にも使う） */
-export function fluffyCanvas(img, S = 256) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d');
-  const pad = S * 0.06, w = S - pad * 2;
-  // 元の絵（ふちの色を取るため）
-  const base = document.createElement('canvas'); base.width = base.height = S;
-  const b = base.getContext('2d'); b.drawImage(img, pad, pad, w, w);
-  const px = b.getImageData(0, 0, S, S).data;
-  const a = (x, y) => (x < 0 || y < 0 || x >= S || y >= S ? 0 : px[(y * S + x) * 4 + 3]);
-  // 1) ふちの毛: ふちの点から外向きに短い毛をかく
-  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  g.lineCap = 'round';
-  for (let i = 0; i < 9000; i++) {
-    const x = (rnd() * S) | 0, y = (rnd() * S) | 0;
-    if (a(x, y) < 160) continue;
-    // まわりが透明＝ふち。外向き（透明のほう）を探す
-    let dx = 0, dy = 0;
-    for (const [ox, oy] of [[5, 0], [-5, 0], [0, 5], [0, -5], [4, 4], [-4, 4], [4, -4], [-4, -4]]) if (a(x + ox, y + oy) < 40) { dx += ox; dy += oy; }
-    if (!dx && !dy) continue;
-    const d = Math.hypot(dx, dy), len = S * (0.012 + rnd() * 0.022), ang = Math.atan2(dy, dx) + (rnd() - 0.5) * 0.9;
-    const k = (y * S + x) * 4;
-    g.strokeStyle = `rgb(${px[k]},${px[k + 1]},${px[k + 2]})`; g.lineWidth = S * (0.006 + rnd() * 0.008);
-    g.beginPath(); g.moveTo(x - dx / d * 2, y - dy / d * 2); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke();
-  }
-  // 2) 本体（少しぼかして やわらかく）
-  g.filter = `blur(${S * 0.003}px)`; g.drawImage(base, 0, 0); g.filter = 'none';
-  // 3) フェルトの毛並み: 中に短い毛を明るく・暗く
-  g.globalCompositeOperation = 'source-atop';
-  for (let i = 0; i < 2600; i++) {
-    const x = rnd() * S, y = rnd() * S, ang = rnd() * Math.PI * 2, len = S * (0.006 + rnd() * 0.012);
-    g.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,.22)' : 'rgba(60,40,20,.12)'; g.lineWidth = S * 0.004;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke();
-  }
-  g.globalCompositeOperation = 'source-over';
-  return cv;
-}
-// 絵のまん中あたりの色（クレーンの景品の地の色）
-export function avgColor(img) {
-  const S = 32, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d'); g.drawImage(img, 0, 0, S, S);
-  const d = g.getImageData(0, 0, S, S).data; let r = 0, gg = 0, bb = 0, n = 0;
-  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; gg += d[i + 1]; bb += d[i + 2]; n++; }
-  return n ? [r / n, gg / n, bb / n] : [255, 210, 90];
-}
