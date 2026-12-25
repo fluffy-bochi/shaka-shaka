@@ -19,7 +19,7 @@ const MOOD_G = ['😫', '😟', '😐', '🙂', '😆'];
 export const EMOJI_PRIZES = [...new Set([...MOOD_G, ...CATS.flatMap((c) => c.items.map((a) => a.glyph))])];
 export const isEmojiPrize = (id) => id.startsWith('e:');
 export const prizeGlyph = (id) => (isEmojiPrize(id) ? id.slice(2) : '');
-export const prizeName = (id) => (isEmojiPrize(id) ? 'もこもこ' + prizeGlyph(id) : (WEARS.find((p) => p.id === id) || {}).name || '');
+export const prizeName = (id) => (isEmojiPrize(id) ? 'ニットの' + prizeGlyph(id) : (WEARS.find((p) => p.id === id) || {}).name || '');
 
 /* ---- 手ざわりの絵（キャンバス） ---- */
 const texCache = {};
@@ -84,7 +84,7 @@ function mesh(THREE, geo, m) {
 /* ---- もこもこ絵文字: 絵文字をそのままの形で立体にして毛をはやす（mokomoko.js）。絵を読みこんだらできる ---- */
 function moko(THREE, glyph) {
   const g = new THREE.Group();
-  emojiSource(glyph).then((img) => { const o = makeMoko(THREE, img, { size: 1.25, grid: 48, layers: 12, fur: 0.1 }); g.add(o); }, () => {});
+  emojiSource(glyph).then((img) => { const o = makeMoko(THREE, img, { size: 1.25, grid: 48 }); g.add(o); }, () => {});
   return g;
 }
 
@@ -170,12 +170,13 @@ export function makePrize(THREE, id) {
   return fn ? fn(THREE) : moko(THREE, prizeGlyph(id));
 }
 
-/* 景品をひとつ選ぶ（服は半分くらい・今ある景品と同じものはさける） */
+/* 景品をひとつ選ぶ（服は半分くらい・今ある景品と、もう取ったものは出さない）。もう出せるものがなければ null */
 export function pickPrize(avoid = []) {
   const wear = WEARS.map((w) => w.id).filter((i) => !avoid.includes(i));
-  if (wear.length && Math.random() < 0.45) return wear[Math.floor(Math.random() * wear.length)];
   const em = EMOJI_PRIZES.map((g) => 'e:' + g).filter((i) => !avoid.includes(i));
-  return em[Math.floor(Math.random() * em.length)];
+  const one = (a) => a[Math.floor(Math.random() * a.length)];
+  if (wear.length && (Math.random() < 0.45 || !em.length)) return one(wear);
+  return em.length ? one(em) : null;
 }
 
 /* いぬが着る服の材質（dog3d.js の dressDog）。part: main・rib（ふち）・sub */

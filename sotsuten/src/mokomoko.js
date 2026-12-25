@@ -1,8 +1,8 @@
-/* もこもこ絵文字: 絵文字の絵（Fluent の3D絵・なければ文字）を、形のままふくらませて立体にし、毛をはやす。
-   1) 絵の不透明なところを、ふちから遠いほど厚くふくらませる（前と後ろ）
-   2) 同じ形を少しずつ外に広げた「毛の層」を重ねる（シェルファー）。外の層ほど毛先だけが残る
-   makeMoko(THREE, img, { size, fur }) → THREE.Group（まん中が原点・高さ約 size） */
-
+/* ニット絵文字（あみぐるみ）: 絵文字の絵（Fluent の3D絵・なければ文字）を、形のままふくらませて立体にし、
+   表面を毛糸で編んだような模様（V字の編み目・目ごとに絵文字の色）にする。
+   1) 絵の不透明なところを、ふちから遠いほど厚くふくらませる（前と後ろ）。ふちはならして なめらかに
+   2) 編み目の絵（色）と、編み目のでこぼこ（バンプ）をキャンバスで作ってはる
+   makeMoko(THREE, img, { size }) → THREE.Group（まん中が原点・高さ約 size） */
 
 function maskOf(img, GRID) {
   const S = GRID, cv = document.createElement('canvas'); cv.width = cv.height = S;
@@ -25,12 +25,12 @@ function inflate(THREE, img, size, GRID) {
   const S = GRID, m = maskOf(img, GRID), dist = distIn(m, GRID);
   let dmax = 1; for (const v of dist) if (v < 1e8) dmax = Math.max(dmax, v);
   const h = new Float32Array(S * S);
-  for (let i = 0; i < S * S; i++) { const t = Math.min(1, dist[i] / dmax); h[i] = m[i] > 0.5 ? Math.sqrt(t * (2 - t)) : 0; } // まるくふくらむ
+  for (let i = 0; i < S * S; i++) { const t = Math.max(0, Math.min(1, (dist[i] - 1) / (dmax - 1 || 1))); h[i] = m[i] > 0.5 ? Math.sqrt(t * (2 - t)) : 0; } // まるくふくらむ（ふちは厚さ0）
   const pos = [], uv = [], idx = [], id = new Int32Array(S * S).fill(-1);
-  const k = size / S, depth = size * 0.28;
+  const k = size / S, depth = size * 0.36;
   const add = (x, y, side) => {
     const i = y * S + x;
-    pos.push((x - S / 2 + 0.5) * k, (S / 2 - y - 0.5) * k, side * (h[i] * depth + 0.01));
+    pos.push((x - S / 2 + 0.5) * k, (S / 2 - y - 0.5) * k, side * (h[i] * depth + 0.004));
     uv.push((x + 0.5) / S, 1 - (y + 0.5) / S);
     return pos.length / 3 - 1;
   };
@@ -60,6 +60,14 @@ function inflate(THREE, img, size, GRID) {
       if (edge2) { idx.push(id[a], id[b], back[a]); idx.push(id[b], back[b], back[a]); }
     }
   }
+  // ふちのギザギザ（マス目の段々）をならす: となりの頂点の平均に寄せる（前・後ろとも・たて横だけ）
+  const nb = Array.from({ length: pos.length / 3 }, () => new Set());
+  for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) { const a = idx[t + k], b = idx[t + (k + 1) % 3]; nb[a].add(b); nb[b].add(a); }
+  for (let it = 0; it < 6; it++) {
+    const nx = new Float32Array(nb.length), ny = new Float32Array(nb.length);
+    for (let v = 0; v < nb.length; v++) { let sx = 0, sy = 0; nb[v].forEach((u) => { sx += pos[u * 3]; sy += pos[u * 3 + 1]; }); const n = nb[v].size || 1; nx[v] = sx / n; ny[v] = sy / n; }
+    for (let v = 0; v < nb.length; v++) { pos[v * 3] = pos[v * 3] * 0.5 + nx[v] * 0.5; pos[v * 3 + 1] = pos[v * 3 + 1] * 0.5 + ny[v] * 0.5; }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -67,40 +75,47 @@ function inflate(THREE, img, size, GRID) {
   return geo;
 }
 
-// 毛の点々（毛先の位置）: 明るい点ほど長い毛
-let furNoise = null;
-function furTex(THREE) {
-  if (furNoise) return furNoise;
-  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d'), im = g.createImageData(S, S);
-  for (let i = 0; i < S * S; i++) { const v = Math.random() ** 1.4 * 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
-  g.putImageData(im, 0, 0);
-  furNoise = new THREE.CanvasTexture(cv); furNoise.wrapS = furNoise.wrapT = THREE.RepeatWrapping; furNoise.repeat.set(2.2, 2.2);
-  furNoise.magFilter = THREE.NearestFilter;
-  return furNoise;
+/* 編み目の絵: 目ごとに絵文字の色をとって、V字の2つのループをかく。color＝色・bump＝でこぼこ */
+function knitTextures(THREE, img, cols = 22) {
+  const T = 512, rows = Math.round(cols * 1.15), cw = T / cols, ch = T / rows;
+  // 色をとる元: ふちの外も近い色になるように、ぼかした絵の上に絵をのせる
+  const src = document.createElement('canvas'); src.width = src.height = 64;
+  const sg = src.getContext('2d'); sg.filter = 'blur(4px)'; sg.drawImage(img, 0, 0, 64, 64); sg.drawImage(img, 0, 0, 64, 64); sg.filter = 'none'; sg.drawImage(img, 0, 0, 64, 64);
+  const sd = sg.getImageData(0, 0, 64, 64).data;
+  const pick = (u, v) => { const x = Math.min(63, u * 64 | 0), y = Math.min(63, v * 64 | 0), k = (y * 64 + x) * 4; return sd[k + 3] > 10 ? [sd[k], sd[k + 1], sd[k + 2]] : [120, 110, 100]; };
+  const col = document.createElement('canvas'), bump = document.createElement('canvas'); col.width = col.height = bump.width = bump.height = T;
+  const c = col.getContext('2d'), b = bump.getContext('2d');
+  c.fillStyle = '#3a332c'; c.fillRect(0, 0, T, T); b.fillStyle = '#000'; b.fillRect(0, 0, T, T);
+  const rgb = (a, k) => `rgb(${Math.min(255, a[0] * k) | 0},${Math.min(255, a[1] * k) | 0},${Math.min(255, a[2] * k) | 0})`;
+  for (let r = -1; r <= rows; r++) for (let q = 0; q < cols; q++) {
+    const cx = (q + 0.5) * cw, cy = (r + 0.5) * ch, base = pick(cx / T, cy / T);
+    for (const side of [-1, 1]) { // V の左と右のループ
+      const x = cx + side * cw * 0.23, ang = side * 0.5;
+      const loop = (g, fill, sx, sy) => { g.save(); g.translate(x, cy); g.rotate(ang); g.beginPath(); g.ellipse(0, 0, cw * 0.27 * sx, ch * 0.62 * sy, 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); g.restore(); };
+      loop(c, rgb(base, 0.62), 1, 1); loop(c, rgb(base, 0.92), 0.82, 0.86); loop(c, rgb(base, 1.12), 0.45, 0.55); // ふちは暗く・まん中は明るく（毛糸のまるみ）
+      loop(b, '#555', 1, 1); loop(b, '#aaa', 0.8, 0.84); loop(b, '#fff', 0.45, 0.55);
+    }
+  }
+  // 毛糸の細い毛羽（すじ）
+  c.globalAlpha = 0.18; c.strokeStyle = '#fff'; c.lineWidth = 0.8;
+  for (let i = 0; i < 900; i++) { const x = Math.random() * T, y = Math.random() * T, a = Math.random() * Math.PI; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 4, y + Math.sin(a) * 4); c.stroke(); }
+  c.globalAlpha = 1;
+  const tc = new THREE.CanvasTexture(col); tc.colorSpace = THREE.SRGBColorSpace; tc.anisotropy = 4;
+  const tb = new THREE.CanvasTexture(bump);
+  return { tc, tb };
 }
 
-export function makeMoko(THREE, img, { size = 1.2, fur = 0.11, layers = 18, grid = 72 } = {}) {
+export function makeMoko(THREE, img, { size = 1.2, grid = 72, cols = 22 } = {}) {
   const g = new THREE.Group();
   const geo = inflate(THREE, img, size, grid);
-  const map = new THREE.CanvasTexture((() => { const cv = document.createElement('canvas'); cv.width = cv.height = 256; cv.getContext('2d').drawImage(img, 0, 0, 256, 256); return cv; })());
-  map.colorSpace = THREE.SRGBColorSpace;
-  const core = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 1 }));
+  const { tc, tb } = knitTextures(THREE, img, cols);
+  const m = new THREE.MeshStandardMaterial({ map: tc, bumpMap: tb, bumpScale: 2.2, roughness: 0.95 });
+  const core = new THREE.Mesh(geo, m);
   core.castShadow = true; core.receiveShadow = true; g.add(core);
-  // 毛の層: 法線の向きに少しずつ広げる。外ほど毛が細く少なく（alphaTest を上げる）・根元は暗め
-  const P = geo.attributes.position, N = geo.attributes.normal, nt = furTex(THREE);
-  for (let i = 1; i <= layers; i++) {
-    const t = i / layers, lg = geo.clone(), lp = lg.attributes.position;
-    const off = fur * t, droop = fur * 0.35 * t * t; // 毛先は少したれる
-    for (let v = 0; v < lp.count; v++) lp.setXYZ(v, P.getX(v) + N.getX(v) * off, P.getY(v) + N.getY(v) * off - droop, P.getZ(v) + N.getZ(v) * off);
-    const shade = 0.84 + 0.16 * t;
-    const mm = new THREE.MeshStandardMaterial({ map, alphaMap: nt, transparent: false, alphaTest: 0.15 + t * 0.75, roughness: 1, color: new THREE.Color(shade, shade, shade), side: THREE.DoubleSide });
-    const s = new THREE.Mesh(lg, mm); s.castShadow = i === 1; g.add(s);
-  }
   return g;
 }
 
-/* もこもこ絵文字の「写真」（透過PNG）: ゲージや記録で使う（3Dのまま たくさん出すと重いので） */
+/* ニット絵文字の「写真」（透過PNG）: ゲージや記録で使う（3Dのまま たくさん出すと重いので） */
 let shot = null;
 export async function mokoPhoto(img, S = 256) {
   const THREE = await import('three');
@@ -113,7 +128,7 @@ export async function mokoPhoto(img, S = 256) {
     const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50); cam.position.set(0, 0, 3.3); cam.lookAt(0, 0, 0);
     shot = { r, sc, cam };
   }
-  const o = makeMoko(THREE, img, { size: 1.18, fur: 0.085 });
+  const o = makeMoko(THREE, img, { size: 1.18 });
   o.rotation.set(0.12, -0.22, 0); // 少しななめから（立体だとわかるように）
   shot.sc.add(o);
   shot.r.render(shot.sc, shot.cam);

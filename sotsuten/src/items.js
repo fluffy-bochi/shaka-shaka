@@ -8,8 +8,8 @@ import { mokoPhoto } from './mokomoko';
 const KEY = 'kame_sotsuten_items';
 let st = load();
 function load() {
-  try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return { fluffy: v.fluffy || [], wear: v.wear || [], outfit: v.outfit || null }; }
-  catch (e) { return { fluffy: [], wear: [], outfit: null }; }
+  try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return { fluffy: v.fluffy || [], wear: v.wear || [], got: v.got || [], outfit: v.outfit || null }; }
+  catch (e) { return { fluffy: [], wear: [], got: [], outfit: null }; }
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* noop */ } }
 
@@ -32,7 +32,10 @@ export function addWear(id) { // 着せる: 今日からさっそく着る
   st.outfit = { date: today(), ids: [...now.filter((i) => i !== id && !(TORSO.includes(id) && TORSO.includes(i))), id] };
   save(); emit();
 }
-export function clearItems() { st = { fluffy: [], wear: [], outfit: null }; save(); emit(); }
+export function clearItems() { st = { fluffy: [], wear: [], got: [], outfit: null }; save(); emit(); }
+/* 取ったもの（着せなかった服も）。景品にはもう出さない（plush.js の id: 服の id か 'e:絵文字'） */
+export function markGot(id) { if (!st.got.includes(id)) { st.got = [...st.got, id]; save(); } }
+export const gotList = () => [...st.got, ...st.fluffy.map((g) => 'e:' + g), ...st.wear];
 
 /* ---- 今日の服（日付が変わったら選びなおす） ---- */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
