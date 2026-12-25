@@ -1,4 +1,5 @@
 import React from 'react';
+import { fluffySrc, subscribeItems } from './items';
 
 /* Microsoft Fluent UI Emoji (3D) https://github.com/microsoft/fluentui-emoji
    シャカで振る絵文字を3D画像に置き換える。マップに無い/読み込めない絵文字は
@@ -248,7 +249,11 @@ export const EMOJI_CATALOG = [
 // カタログの新規分を FLUENT_MAP に取り込む
 EMOJI_CATALOG.forEach(e => { if (e.path && !FLUENT_MAP[e.g]) FLUENT_MAP[e.g] = e.path; });
 
+/* クレーンゲームで取った絵文字は、ニットの絵（items.js）。それ以外は Fluent の絵 */
 export function fluentSrc(glyph) {
+  return fluffySrc(glyph) || fluentSrc0(glyph);
+}
+export function fluentSrc0(glyph) {
   const p = FLUENT_MAP[glyph];
   return p ? FLUENT_BASE + encodeURI(p) : null;
 }
@@ -272,6 +277,8 @@ export function appendGlyph(el, glyph, sizePx) {
 /* React用: 山の背景など。読み込み失敗時は絵文字テキストに戻す */
 export default function Emo({ e, size }) {
   const [err, setErr] = React.useState(false);
+  const [, setV] = React.useState(0);
+  React.useEffect(() => subscribeItems(setV), []); // ニット絵文字を取ったら絵をかえる
   const src = err ? null : fluentSrc(e);
   // 3D画像が無い絵文字も、画像と同じ大きさの枠で出す（大きさがそろうように）
   if (!src) return <span style={{ width: size, height: size, fontSize: Math.round(size * 0.82), lineHeight: size + 'px', textAlign: 'center', display: 'block', pointerEvents: 'none' }}>{e}</span>;

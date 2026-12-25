@@ -56,6 +56,9 @@ import Bookshelf from './screens/Bookshelf';
 import Desk from './screens/Desk';
 import IpadTest from './screens/IpadTest';
 import { buildAcademicYear, academicYearOf } from './sample';
+import Crane, { CoinIcon } from './screens/Crane';
+import GiftPopup from './screens/Gift';
+import { earnCoin, coins as coinCount, giftEventToday, subscribeItems, dogBirthday, setDogBirthday } from './items';
 
 // Googleカレンダーの自動取り込みで読む日数（今日から）
 const GCAL_DAYS = 7;
@@ -1705,6 +1708,7 @@ export default class App extends React.Component {
       (this.negBodies || []).forEach(n => { if (n.run === rd.startAt) { n.run = null; n.nk = nk0; } });
       if (nk0) collected = collected.map(c => { if (c.run !== rd.startAt) return c; const { run, ...rest } = c; return { ...rest, nk: nk0 }; }); // eslint-disable-line no-unused-vars
     }
+    if (!isEdit && isToday && earnCoin(recDate, slotId)) this.coinToast(); // 朝・日中・夜の最初の記録でコイン1まい（アプリ版と同じ）
     this.setState({
       run: fromRun ? null : this.state.run,
       // リストで記録したらリストは空に。実行画面から記録したときは、実行した行動だけリストのカードから外す（実行していない行動は残す）
@@ -3619,6 +3623,7 @@ export default class App extends React.Component {
     // 前の日の起床をあとから記録: いまの山は動かさず、ふりかえりへ（前の日の就寝をあとから入れるときと同じ）
     if (this.wakeIsLate(today)) { this.set({ wakeLog, wakeFlow: false, screen: 'wake2' }); this.save(); return; }
     const tsym = this.topSymptom(); const care = tsym ? this.careLine(tsym.id, null) : '';
+    if (earnCoin(today, 'asa')) this.coinToast(); // 起床後の記録＝朝のコイン
     this.applyFatigue(d.fat, '起床時の疲労', { wakeLog, wakeFlow: true, ...(care ? { tapLine: care } : null) });
   };
   /* 申告した疲労度に山を合わせる: 多ければ使った行動の絵文字から足し、少なければ差ぶんの🌙を降らせる */
@@ -3678,6 +3683,7 @@ export default class App extends React.Component {
       this.save();
       return;
     }
+    if (earnCoin(today, 'yoru')) this.coinToast(); // 就寝前の記録＝夜のコイン
     const cal = this.calibNight(today, d.fat, !!d.seen);
     const bedLog = [...(this.state.bedLog || []).filter(b => b.date !== today), { date: today, ts: now.getTime(), hm, cond: d.cond, mood: d.mood, fatigue: d.fat, note: (d.note || '').trim(), pred: cal.predicted, seen: !!d.seen, ...(d.keep ? { keep: true } : {}) }];
     this.applyFatigue(d.fat, '就寝時の疲労', { bedLog, bedFlow: true, bedDay: today, ...cal.patch }, today);
@@ -3965,6 +3971,9 @@ export default class App extends React.Component {
   };
   componentDidMount() {
     this._stTimer = setInterval(this.tickScreenTime, 15000);
+    this._unsubItems = subscribeItems(() => this.forceUpdate()); // コイン・服・ニット絵文字がかわったら出しなおす
+    // プレゼントの日（クリスマス・いぬの誕生日の前日）は、ひらいたときに1回だけきく（アプリ版と同じ）
+    setTimeout(() => { if (giftEventToday() && !this.state.giftOpen) this.set({ giftOpen: true }); }, 1500);
     document.addEventListener('visibilitychange', () => {
       this.tickScreenTime(); this._stLast = Date.now();
       // 画面に戻ってきたとき、ほかの端末で記録が増えていたら読み込みなおす（記録の途中の画面では読み込まない。保存のときにまぜる）
@@ -4939,6 +4948,11 @@ export default class App extends React.Component {
     this.set({ authBusy: false });
   };
   doLogout = async () => { await logout(); this.toast('ログアウトしました'); };
+  /* コインをもらったお知らせ（アプリ版と同じ: 黒い帯に コインのしるし） */
+  coinToast() {
+    clearTimeout(this._coinT);
+    this._coinT = setTimeout(() => { this.set({ coinToast: 'コインを1まい もらったよ（いま ' + coinCount() + 'まい）' }); this._coinT = setTimeout(() => this.set({ coinToast: null }), 3000); }, 1200);
+  }
   toast(text, ms = 1800) {
     this.set({ toast: text });
     clearTimeout(this._t); this._t = setTimeout(() => this.set({ toast: null }), ms);
@@ -5708,6 +5722,9 @@ export default class App extends React.Component {
       isResearchAdmin: st.screen === 'researchAdmin', goResearchAdmin: this.goResearchAdmin,
       research: st.research, joinResearch: this.joinResearch, stopResearch: this.stopResearch, deleteResearch: this.deleteResearch,
       isTrash: st.screen === 'trash', isBuffLog: st.screen === 'buffLog',
+      isCrane: st.screen === 'crane', goCrane: () => this.set({ screen: 'crane' }), coins: coinCount(),
+      giftToday: !!giftEventToday() && this.homeDateStr() === todayStr(), openGift: () => this.set({ giftOpen: true }),
+      dogBirthday: dogBirthday(), setDogBirthday: (md) => setDogBirthday(md),
       isBookshelf: st.screen === 'bookshelf',
       isWeekReport: st.screen === 'weekReport',
       weekReport: st.screen === 'weekReport' && st.weekReportKey ? buildWeek(st, st.weekReportKey, { wakeOn: (d) => this.wakeOn(d), items: this.allItems(), today: todayStr() }) : null,
@@ -6123,6 +6140,10 @@ export default class App extends React.Component {
   /* 画面の上に重ねるもの（チュートリアル・確認・トースト・アラームなど）。ふつうの画面と机の画面で共通 */
   renderModals(v, st0) {
     return (<>
+        {st0.coinToast && (
+          <div style={{ position: 'absolute', left: 16, right: 16, bottom: 88, zIndex: 12, display: 'flex', alignItems: 'center', gap: 10, background: '#1b1b18', color: '#fff', borderRadius: 14, padding: '12px 16px', fontSize: 13.5, fontWeight: 800, boxShadow: '0 10px 24px rgba(27,27,24,.3)', animation: 'pop .25s ease' }}><CoinIcon size={24} />{st0.coinToast}</div>
+        )}
+        {st0.giftOpen && <GiftPopup onClose={() => this.set({ giftOpen: false })} />}
         {v.tutorial > 0 && <Tutorial v={v} />}
         {v.symAdjustOpen && (
           <div style={{ position: 'absolute', inset: 0, zIndex: 11, background: 'rgba(27,27,24,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 18px' }}>
@@ -6207,6 +6228,7 @@ export default class App extends React.Component {
             {v.isSensitivity && <Sensitivity v={v} />}
             {v.isHelp && <Help v={v} />}
             {v.isWeekReport && v.weekReport && <WeekReport v={v} />}
+            {v.isCrane && <Crane onBack={v.goHome} onRecord={v.openRecordNow} />}
           </div>
         </div>
       )}
@@ -6255,12 +6277,13 @@ export default class App extends React.Component {
         {v.isBookshelf && <Bookshelf v={v} />}
         {v.isIpadTest && <IpadTest v={v} />}
         {v.isWeekReport && v.weekReport && <WeekReport v={v} />}
+        {v.isCrane && <Crane onBack={v.goHome} onRecord={v.openRecordNow} />}
         {this.renderModals(v, st0)}
         {/* 実施中のバー（ホーム・行動選択画面の下） */}
         {v.run && !v.isRun && (v.isHome || v.isPickScreen) && <MiniRun v={v} />}
         {/* 実行中のピクチャーインピクチャ（開いていないときは何も出さない） */}
         <RunPip v={v} />
-        {!v.isBookshelf && !v.isWake && !v.isBed && !v.isIkoiEdit && !v.isResearchAdmin && !v.isWeekReport && !v.isIpadTest && <Nav v={v} />}
+        {!v.isBookshelf && !v.isWake && !v.isBed && !v.isIkoiEdit && !v.isResearchAdmin && !v.isWeekReport && !v.isIpadTest && !v.isCrane && <Nav v={v} />}
         {/* Z Flip のサブディスプレイ: ナビのない画面でも、カメラにかかる下の帯は空けておく */}
         {/* Z Flip のサブディスプレイ: ナビは右端に縦（アイコンだけ・下の帯の上まで） */}
         {v.coverNav && (v.isBookshelf || !(v.isWake || v.isBed || v.isIkoiEdit || v.isResearchAdmin || v.isWeekReport || v.isIpadTest)) && <CoverRail v={v} />}
