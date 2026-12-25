@@ -132,7 +132,7 @@ export function eyeFixer(model, gltf) {
 /* 返り値: { play(name, times), setBase(name), pause(bool), busy(), dispose() }。読み込み前に呼んでも、読み込み後に反映する */
 /* wide: 絵の四角より横に広くかく（横を向いたり転がったりしてもはみ出さないように。大きさは同じ）
    frame: 'face' で顔のアップ（中継のワイプ用） */
-/* 服・アクセを着せる。服は いぬの体の形をそのまま写して少しふくらませ、同じ骨で動かす（体にぴったり・いっしょに動く）
+/* 服・アクセを着せる。コートの中はニット・ズボンを取っていれば見える（前があいている）。服は いぬの体の形をそのまま写して少しふくらませ、同じ骨で動かす（体にぴったり・いっしょに動く）
    体のメッシュ: Sphere＝胴（body の骨）・Sphere_2＝頭・Sphere_3＝白いところ（むね毛・腕・足）
    マフラー・ぼんぼり・ボタンは骨にくっつける。返り値: つけたもの（着がえるときに外す） */
 function dressDog(THREE, model, ids) {
@@ -178,10 +178,10 @@ function dressDog(THREE, model, ids) {
   for (const id of ids) {
     if (id === 'knit') {
       const th = 0.045;
-      skinCopy(body, () => true, th, clothMat(THREE, id)); // 胴
+      skinCopy(body, (v) => v.y > 0.38, th, clothMat(THREE, id)); // 胴（おしりの下まではつつまない）
       skinCopy(cream, (v) => isArm(v) && v.y > 0.72, th * 0.8, clothMat(THREE, id)); // そで（手は出す）
       skinCopy(cream, (v) => isArm(v) && v.y > 0.66 && v.y < 0.8, th * 0.8 + 0.02, clothMat(THREE, id, 'rib')); // そで口
-      skinCopy(body, (v) => v.y < 0.42, th + 0.025, clothMat(THREE, id, 'rib')); // すそのゴム編み
+      skinCopy(body, (v) => v.y > 0.38 && v.y < 0.5, th + 0.025, clothMat(THREE, id, 'rib')); // すそのゴム編み
     } else if (id === 'coat') {
       // コート: 胴の上半分（まえは少しあいて むね毛が見える）＋ こしから下は まっすぐ広がるすそ（おしりを丸くつつまない）
       const th = 0.07, open = (v) => v.z > 0.25 && Math.abs(v.x) < 0.1 + (0.95 - v.y) * 0.12;
@@ -210,13 +210,13 @@ function dressDog(THREE, model, ids) {
         btn(x, y, z, Math.atan2(x, z + 0.05));
       }
       { const r = 0.81, a = 0.6; btn(Math.sin(a) * r, 0.45, Math.cos(a) * r - 0.02 + 0.01, a); } // すその上
-      // 中: 赤いニットと黒いズボン（前があいているので見える）
-      skinCopy(body, (v) => v.y > 0.5, 0.03, clothMat(THREE, 'coat', 'inner'));
-      skinCopy(body, (v) => v.y < 0.62, 0.035, clothMat(THREE, 'coat', 'pants'));
-      skinCopy(cream, (v) => isFoot(v) && v.y > 0.14, 0.03, clothMat(THREE, 'coat', 'pants')); // ズボンのすそ（足の上）
       const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.73, 0.09, 20, 1, true, gap * 0.6, Math.PI * 2 - gap * 1.2), clothMat(THREE, id, 'rib'));
       belt.material.side = THREE.DoubleSide;
       stick('body', belt, [0, 0.42, -0.03], 1);
+    } else if (id === 'pants') { // ズボン: 胴の下のほう（おしり）と足の上
+      skinCopy(body, (v) => v.y < 0.62, 0.035, clothMat(THREE, 'pants'));
+      skinCopy(cream, (v) => isFoot(v) && v.y > 0.14, 0.03, clothMat(THREE, 'pants'));
+      skinCopy(cream, (v) => isFoot(v) && v.y > 0.14 && v.y < 0.24, 0.045, clothMat(THREE, 'pants', 'rib')); // すそ
     } else if (id === 'hat') {
       skinCopy(head, (v) => v.bone === 'head' && v.y > 2.02, 0.06, clothMat(THREE, 'hat'));
       skinCopy(head, (v) => v.bone === 'head' && v.y > 1.98 && v.y < 2.16, 0.09, clothMat(THREE, 'hat', 'rib')); // ふち
