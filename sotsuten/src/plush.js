@@ -184,7 +184,7 @@ export function clothMat(THREE, id, part = 'main') {
   const c = {
     hat: { main: [0xd9483b, 'knit'], rib: [0xf3ead8, 'rib'], sub: [0xf3ead8, 'fur'] },
     knit: { main: [0x5f9e6e, 'knit'], rib: [0x4f8a5d, 'rib'], sub: [0xf3ead8, 'knit'] },
-    coat: { main: [0xc89b62, 'fur'], rib: [0xa57c48, 'fur'], sub: [0x2a2320, ''] },
+    coat: { main: [0xc89b62, 'fur'], rib: [0xa57c48, 'fur'], sub: [0x2a2320, ''], inner: [0xd9483b, 'knit'], pants: [0x26262a, 'fur'] },
     boots: { main: [0x9a6a3e, ''], rib: [0xfff4e0, 'fur'], sub: [0x3b2a20, ''] },
   }[id][part];
   const t = c[1] === 'knit' ? knitTex(THREE, 1, 1) : c[1] === 'rib' ? ribTex(THREE, 1) : c[1] === 'fur' ? furTex(THREE) : null;

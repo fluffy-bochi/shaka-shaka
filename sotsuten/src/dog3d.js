@@ -189,23 +189,34 @@ function dressDog(THREE, model, ids) {
       skinCopy(cream, (v) => isArm(v) && v.y > 0.7, th * 0.8, clothMat(THREE, id)); // そで
       skinCopy(cream, (v) => isArm(v) && v.y > 0.64 && v.y < 0.78, th * 0.8 + 0.02, clothMat(THREE, id, 'rib')); // そで口
       // すそ: こし（y 0.6）から下へ広がる筒。まえは あいている
-      const gap = 0.42, skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.84, 0.5, 20, 1, true, gap, Math.PI * 2 - gap * 2), clothMat(THREE, id));
+      const gap = 0.42, skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.86, 0.62, 20, 1, true, gap, Math.PI * 2 - gap * 2), clothMat(THREE, id));
       skirt.material.side = THREE.DoubleSide;
-      stick('body', skirt, [0, 0.07, -0.02], 1); // body の骨は y 0.3。すそは y 0.12〜0.62
+      stick('body', skirt, [0, 0.13, -0.03], 1); // body の骨は y 0.3。すそは y 0.12〜0.74（上の胴と重ねて すきまをなくす）
       // えり（左右に折りかえし）
       for (const sx of [-1, 1]) {
         const lap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.05), clothMat(THREE, id, 'rib'));
         lap.rotation.set(-0.5, sx * 0.25, sx * 0.55);
         stick('body', lap, [sx * 0.17, 0.62, 0.55], 1);
       }
-      // ボタン（右がわに3つ）とベルト
-      for (let i = 0; i < 3; i++) {
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 8), clothMat(THREE, 'coat', 'sub')); b.rotation.x = Math.PI / 2 - 0.3;
-        stick('body', b, [0.2, 0.5 - i * 0.17, 0.69 - i * 0.02], 1);
+      // ボタン: 右の前たての上に、コートの表面にそってならべる（胴は だ円 中心 y0.85 z-0.05・半径 x0.66 y0.65 z0.66 ＋厚み）
+      const btn = (x, y, z, ry) => {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.035, 10), clothMat(THREE, 'coat', 'sub'));
+        b.rotation.set(Math.PI / 2, 0, 0); const g = new THREE.Group(); g.add(b); g.rotation.y = ry;
+        stick('body', g, [x, y - 0.3, z], 1); // body の骨は y 0.3
+      };
+      for (const y of [0.9, 0.74]) {
+        const x = 0.1 + (0.95 - y) * 0.12 + 0.09, R = 0.66 + th, dy = (y - 0.85) / (0.65 + th), dx = x / R;
+        const z = -0.05 + R * Math.sqrt(Math.max(0, 1 - dx * dx - dy * dy)) + 0.01;
+        btn(x, y, z, Math.atan2(x, z + 0.05));
       }
-      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.69, 0.7, 0.09, 20, 1, true, gap * 0.6, Math.PI * 2 - gap * 1.2), clothMat(THREE, id, 'rib'));
+      { const r = 0.81, a = 0.6; btn(Math.sin(a) * r, 0.45, Math.cos(a) * r - 0.02 + 0.01, a); } // すその上
+      // 中: 赤いニットと黒いズボン（前があいているので見える）
+      skinCopy(body, (v) => v.y > 0.5, 0.03, clothMat(THREE, 'coat', 'inner'));
+      skinCopy(body, (v) => v.y < 0.62, 0.035, clothMat(THREE, 'coat', 'pants'));
+      skinCopy(cream, (v) => isFoot(v) && v.y > 0.14, 0.03, clothMat(THREE, 'coat', 'pants')); // ズボンのすそ（足の上）
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.73, 0.09, 20, 1, true, gap * 0.6, Math.PI * 2 - gap * 1.2), clothMat(THREE, id, 'rib'));
       belt.material.side = THREE.DoubleSide;
-      stick('body', belt, [0, 0.32, -0.02], 1);
+      stick('body', belt, [0, 0.42, -0.03], 1);
     } else if (id === 'hat') {
       skinCopy(head, (v) => v.bone === 'head' && v.y > 2.02, 0.06, clothMat(THREE, 'hat'));
       skinCopy(head, (v) => v.bone === 'head' && v.y > 1.98 && v.y < 2.16, 0.09, clothMat(THREE, 'hat', 'rib')); // ふち
