@@ -85,14 +85,20 @@ function knitTextures(THREE, img, cols = 22) {
   const pick = (u, v) => { const x = Math.min(63, u * 64 | 0), y = Math.min(63, v * 64 | 0), k = (y * 64 + x) * 4; return sd[k + 3] > 10 ? [sd[k], sd[k + 1], sd[k + 2]] : [120, 110, 100]; };
   const col = document.createElement('canvas'), bump = document.createElement('canvas'); col.width = col.height = bump.width = bump.height = T;
   const c = col.getContext('2d'), b = bump.getContext('2d');
-  c.fillStyle = '#3a332c'; c.fillRect(0, 0, T, T); b.fillStyle = '#000'; b.fillRect(0, 0, T, T);
+  c.fillStyle = '#9a8f80'; c.fillRect(0, 0, T, T); b.fillStyle = '#000'; b.fillRect(0, 0, T, T);
   const rgb = (a, k) => `rgb(${Math.min(255, a[0] * k) | 0},${Math.min(255, a[1] * k) | 0},${Math.min(255, a[2] * k) | 0})`;
+  // 編み目のすきま・ふちの色: その目の色から 彩度を少し下げて、明るさを下げる（黒っぽくしない）
+  const shade = (a, sat, lit) => {
+    const g = (a[0] + a[1] + a[2]) / 3;
+    return `rgb(${(g + (a[0] - g) * sat) * lit | 0},${(g + (a[1] - g) * sat) * lit | 0},${(g + (a[2] - g) * sat) * lit | 0})`;
+  };
   for (let r = -1; r <= rows; r++) for (let q = 0; q < cols; q++) {
     const cx = (q + 0.5) * cw, cy = (r + 0.5) * ch, base = pick(cx / T, cy / T);
+    c.fillStyle = shade(base, 0.75, 0.68); c.fillRect(q * cw, r * ch, cw + 1, ch + 1); // すきま
     for (const side of [-1, 1]) { // V の左と右のループ
       const x = cx + side * cw * 0.23, ang = side * 0.5;
       const loop = (g, fill, sx, sy) => { g.save(); g.translate(x, cy); g.rotate(ang); g.beginPath(); g.ellipse(0, 0, cw * 0.27 * sx, ch * 0.62 * sy, 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); g.restore(); };
-      loop(c, rgb(base, 0.62), 1, 1); loop(c, rgb(base, 0.92), 0.82, 0.86); loop(c, rgb(base, 1.12), 0.45, 0.55); // ふちは暗く・まん中は明るく（毛糸のまるみ）
+      loop(c, shade(base, 0.85, 0.82), 1, 1); loop(c, rgb(base, 0.92), 0.82, 0.86); loop(c, rgb(base, 1.12), 0.45, 0.55); // ふちは暗く・まん中は明るく（毛糸のまるみ）
       loop(b, '#555', 1, 1); loop(b, '#aaa', 0.8, 0.84); loop(b, '#fff', 0.45, 0.55);
     }
   }
