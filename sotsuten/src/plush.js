@@ -4,7 +4,8 @@
    makePrize(THREE, id) → THREE.Group。id は服（WEARS）か「e:絵文字」。 */
 
 import { CATS } from './data';
-import { fluffyCanvas, avgColor, emojiSource } from './items';
+import { emojiSource } from './items';
+import { makeMoko } from './mokomoko';
 
 export const WEARS = [
   { id: 'hat', name: 'ニット帽' },
@@ -18,7 +19,7 @@ const MOOD_G = ['😫', '😟', '😐', '🙂', '😆'];
 export const EMOJI_PRIZES = [...new Set([...MOOD_G, ...CATS.flatMap((c) => c.items.map((a) => a.glyph))])];
 export const isEmojiPrize = (id) => id.startsWith('e:');
 export const prizeGlyph = (id) => (isEmojiPrize(id) ? id.slice(2) : '');
-export const prizeName = (id) => (isEmojiPrize(id) ? 'ふわふわ' + prizeGlyph(id) : (WEARS.find((p) => p.id === id) || {}).name || '');
+export const prizeName = (id) => (isEmojiPrize(id) ? 'もこもこ' + prizeGlyph(id) : (WEARS.find((p) => p.id === id) || {}).name || '');
 
 /* ---- 手ざわりの絵（キャンバス） ---- */
 const texCache = {};
@@ -80,37 +81,10 @@ function mesh(THREE, geo, m) {
   const o = new THREE.Mesh(geo, m); o.castShadow = true; o.receiveShadow = true; return o;
 }
 
-/* ---- ふわふわ絵文字（クッション） ----
-   ローポリのふっくらしたクッションに、ふわふわにした絵文字の絵をのせる（前と後ろ）。まわりは絵文字の色 */
-const cushionTex = {};
-function cushion(THREE, glyph) {
+/* ---- もこもこ絵文字: 絵文字をそのままの形で立体にして毛をはやす（mokomoko.js）。絵を読みこんだらできる ---- */
+function moko(THREE, glyph) {
   const g = new THREE.Group();
-  const geo = puff(new THREE.IcosahedronGeometry(0.62, 2), 0.05);
-  const pos = geo.attributes.position, uv = new Float32Array(pos.count * 2);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    pos.setZ(i, z * 0.55); // ぺたんと平たく
-    uv[i * 2] = (z >= 0 ? x : -x) / 1.3 + 0.5; uv[i * 2 + 1] = y / 1.3 + 0.5; // 正面から見た絵（後ろは左右反対にして同じ向き）
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.computeVertexNormals();
-  const m = mat(THREE, 0xffd36b); const body = mesh(THREE, geo, m); g.add(body);
-  const set = (t) => { m.map = t; m.color.set(0xffffff); m.needsUpdate = true; };
-  if (cushionTex[glyph]) set(cushionTex[glyph]);
-  else {
-    emojiSource(glyph).then((im) => {
-      const [r, gg, b] = avgColor(im);
-      const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-      const c = cv.getContext('2d');
-      c.fillStyle = `rgb(${Math.min(255, r * 0.6 + 100) | 0},${Math.min(255, gg * 0.6 + 100) | 0},${Math.min(255, b * 0.6 + 100) | 0})`; c.fillRect(0, 0, S, S);
-      for (let i = 0; i < 1800; i++) { c.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.05)'; c.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
-      c.drawImage(fluffyCanvas(im), S * 0.15, S * 0.15, S * 0.7, S * 0.7);
-      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; cushionTex[glyph] = t; set(t);
-    }, () => {});
-  }
-  // すみっこの つまみ（クッションらしく）
-  for (const [x, y] of [[0.5, 0.42], [-0.5, 0.42], [0.5, -0.42], [-0.5, -0.42]]) {
-    const k = mesh(THREE, new THREE.IcosahedronGeometry(0.09, 0), m); k.position.set(x, y, 0); k.scale.set(1, 1, 0.6); g.add(k);
-  }
+  emojiSource(glyph).then((img) => { const o = makeMoko(THREE, img, { size: 1.25, grid: 48, layers: 12, fur: 0.1 }); g.add(o); }, () => {});
   return g;
 }
 
@@ -193,7 +167,7 @@ function muffler(THREE) { // マフラー: ぐるっと輪・たれたはし・�
 
 export function makePrize(THREE, id) {
   const fn = { hat, boots, knit, coat, muffler }[id];
-  return fn ? fn(THREE) : cushion(THREE, prizeGlyph(id));
+  return fn ? fn(THREE) : moko(THREE, prizeGlyph(id));
 }
 
 /* 景品をひとつ選ぶ（服は半分くらい・今ある景品と同じものはさける） */
@@ -203,3 +177,16 @@ export function pickPrize(avoid = []) {
   const em = EMOJI_PRIZES.map((g) => 'e:' + g).filter((i) => !avoid.includes(i));
   return em[Math.floor(Math.random() * em.length)];
 }
+
+/* いぬが着る服の材質（dog3d.js の dressDog）。part: main・rib（ふち）・sub */
+export function clothMat(THREE, id, part = 'main') {
+  const c = {
+    hat: { main: [0xd9483b, 'knit'], rib: [0xf3ead8, 'rib'], sub: [0xf3ead8, 'fur'] },
+    knit: { main: [0x5f9e6e, 'knit'], rib: [0x4f8a5d, 'rib'], sub: [0xf3ead8, 'knit'] },
+    coat: { main: [0xc89b62, 'fur'], rib: [0xa57c48, 'fur'], sub: [0x2a2320, ''] },
+    boots: { main: [0x9a6a3e, ''], rib: [0xfff4e0, 'fur'], sub: [0x3b2a20, ''] },
+  }[id][part];
+  const t = c[1] === 'knit' ? knitTex(THREE, 1, 1) : c[1] === 'rib' ? ribTex(THREE, 1) : c[1] === 'fur' ? furTex(THREE) : null;
+  const m = mat(THREE, c[0], t); m.flatShading = false; return m;
+}
+export { makePrize as makeWearPart };
