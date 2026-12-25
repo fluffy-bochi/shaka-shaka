@@ -176,21 +176,36 @@ function dressDog(THREE, model, ids) {
   const body = meshes.Sphere, head = meshes.Sphere_2, cream = meshes.Sphere_3;
   const isArm = (v) => /^arm/.test(v.bone), isFoot = (v) => /^foot/.test(v.bone);
   for (const id of ids) {
-    if (id === 'knit' || id === 'coat') {
-      const coat = id === 'coat', th = coat ? 0.07 : 0.045;
-      // 胴: すそは少し広げる（コートは長く・広く）
-      skinCopy(body, () => true, (v) => th + (coat ? Math.max(0, 0.75 - v.y) * 0.1 : 0), clothMat(THREE, id));
-      // そで: 腕の先（手）は出す
-      skinCopy(cream, (v) => isArm(v) && v.y > 0.72, th * 0.8, clothMat(THREE, id));
+    if (id === 'knit') {
+      const th = 0.045;
+      skinCopy(body, () => true, th, clothMat(THREE, id)); // 胴
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.72, th * 0.8, clothMat(THREE, id)); // そで（手は出す）
       skinCopy(cream, (v) => isArm(v) && v.y > 0.66 && v.y < 0.8, th * 0.8 + 0.02, clothMat(THREE, id, 'rib')); // そで口
-      if (coat) { // ボタン
-        for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) {
-          const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 8), clothMat(THREE, 'coat', 'sub')); b.rotation.x = Math.PI / 2;
-          stick('body', b, [sx * 0.14, 0.42 - i * 0.24, 0.7 - i * 0.02], 1);
-        }
-      } else { // すそのゴム編み
-        skinCopy(body, (v) => v.y < 0.42, th + 0.025, clothMat(THREE, id, 'rib'));
+      skinCopy(body, (v) => v.y < 0.42, th + 0.025, clothMat(THREE, id, 'rib')); // すそのゴム編み
+    } else if (id === 'coat') {
+      // コート: 胴の上半分（まえは少しあいて むね毛が見える）＋ こしから下は まっすぐ広がるすそ（おしりを丸くつつまない）
+      const th = 0.07, open = (v) => v.z > 0.25 && Math.abs(v.x) < 0.1 + (0.95 - v.y) * 0.12;
+      skinCopy(body, (v) => v.y > 0.55 && !open(v), th, clothMat(THREE, id));
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.7, th * 0.8, clothMat(THREE, id)); // そで
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.64 && v.y < 0.78, th * 0.8 + 0.02, clothMat(THREE, id, 'rib')); // そで口
+      // すそ: こし（y 0.6）から下へ広がる筒。まえは あいている
+      const gap = 0.42, skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.84, 0.5, 20, 1, true, gap, Math.PI * 2 - gap * 2), clothMat(THREE, id));
+      skirt.material.side = THREE.DoubleSide;
+      stick('body', skirt, [0, 0.07, -0.02], 1); // body の骨は y 0.3。すそは y 0.12〜0.62
+      // えり（左右に折りかえし）
+      for (const sx of [-1, 1]) {
+        const lap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.05), clothMat(THREE, id, 'rib'));
+        lap.rotation.set(-0.5, sx * 0.25, sx * 0.55);
+        stick('body', lap, [sx * 0.17, 0.62, 0.55], 1);
       }
+      // ボタン（右がわに3つ）とベルト
+      for (let i = 0; i < 3; i++) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 8), clothMat(THREE, 'coat', 'sub')); b.rotation.x = Math.PI / 2 - 0.3;
+        stick('body', b, [0.2, 0.5 - i * 0.17, 0.69 - i * 0.02], 1);
+      }
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.69, 0.7, 0.09, 20, 1, true, gap * 0.6, Math.PI * 2 - gap * 1.2), clothMat(THREE, id, 'rib'));
+      belt.material.side = THREE.DoubleSide;
+      stick('body', belt, [0, 0.32, -0.02], 1);
     } else if (id === 'hat') {
       skinCopy(head, (v) => v.bone === 'head' && v.y > 2.02, 0.06, clothMat(THREE, 'hat'));
       skinCopy(head, (v) => v.bone === 'head' && v.y > 1.98 && v.y < 2.16, 0.09, clothMat(THREE, 'hat', 'rib')); // ふち
