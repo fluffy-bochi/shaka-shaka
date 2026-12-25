@@ -1,6 +1,6 @@
 import React from 'react';
 import { makePrize, pickPrize, prizeName, isEmojiPrize, prizeGlyph } from '../plush';
-import { addFluffy, addWear } from '../items';
+import { addFluffy, addWear, markGot, gotList } from '../items';
 import { stickState } from '../gamepad';
 
 /* 卒展のミニゲーム: やるきーぬキャッチャー（3Dのクレーンゲーム・three.js）。
@@ -172,15 +172,18 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       // 景品の見た目を入れかえる（取り出し口から出たら、別の景品になって上から落ちてくる）
       const dress = (p) => {
         if (p.model) { p.holder.remove(p.model); p.model.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
-        p.id = pickPrize(prizes.filter((q) => q !== p).map((q) => q.id));
+        p.model = null;
+        p.id = pickPrize([...prizes.filter((q) => q !== p).map((q) => q.id), ...gotList()]);
+        if (!p.id) { p.id = ''; p.gone = true; p.holder.visible = false; return false; } // もう出せるものがない
         p.model = makePrize(THREE, p.id); p.holder.add(p.model);
+        return true;
       };
       for (let i = 0; i < N_PRIZE; i++) {
         const holder = new THREE.Group(); scene.add(holder);
         const p = { holder, model: null, id: '', anim: '', animT: 0, ph: Math.random() * 6 };
         p.play = (name) => { p.anim = name; p.animT = 0; }; // happy＝つかまれてよろこぶ・sad＝落ちてしょんぼり・wave＝はなされる
-        prizes.push(p); dress(p);
-        spawnPos(p, false);
+        prizes.push(p);
+        spawnPos(p, false); if (!dress(p)) p.gone = true;
       }
 
       /* ---- うごき ---- */
@@ -238,8 +241,8 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         for (const p of prizes) {
           if (!p.gone && p.inChute && p.y < -1.2) {
             p.gone = true; p.holder.visible = false;
-            if (isEmojiPrize(p.id)) addFluffy(prizeGlyph(p.id)); setGot(p.id); gotRef.current = p.id; setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
-            setTimeout(() => { if (dead) return; dress(p); spawnPos(p, true); p.holder.visible = true; p.play(''); }, 2400);
+            markGot(p.id); if (isEmojiPrize(p.id)) addFluffy(prizeGlyph(p.id)); setGot(p.id); gotRef.current = p.id; setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
+            setTimeout(() => { if (dead) return; spawnPos(p, true); if (dress(p)) { p.holder.visible = true; p.play(''); } }, 2400);
           }
         }
       };
@@ -439,7 +442,7 @@ function Get({ id, onClose }) {
       <div ref={ref} style={{ width: 'min(80%, 420px)', height: '38%' }} />
       <div style={{ fontSize: 26, fontWeight: 900, color: '#1b1b18' }}>{prizeName(id)}</div>
       {emoji ? (<>
-        <div style={{ marginTop: 6, fontSize: 17, fontWeight: 700, color: '#55554e' }}>これから記録すると、この絵文字がもこもこになるよ</div>
+        <div style={{ marginTop: 6, fontSize: 17, fontWeight: 700, color: '#55554e' }}>これから記録すると、この絵文字がニットになるよ</div>
         <div style={{ marginTop: 14, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🟢 決定でとじる</div>
       </>) : (<>
         <div style={{ marginTop: 6, fontSize: 20, fontWeight: 900, color: '#1b1b18' }}>いぬに着せる？</div>
