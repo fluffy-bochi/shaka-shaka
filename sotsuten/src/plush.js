@@ -13,6 +13,7 @@ export const WEARS = [
   { id: 'knit', name: 'ニット' },
   { id: 'coat', name: 'コート' },
   { id: 'muffler', name: 'マフラー' },
+  { id: 'pants', name: 'ズボン' },
 ];
 // ふわふわ絵文字にできるもの: 記録で使う絵文字（気分の顔＋行動）で、3Dの絵があるもの。id は 'e:' ＋絵文字
 const MOOD_G = ['😫', '😟', '😐', '🙂', '😆'];
@@ -124,7 +125,7 @@ function boots(THREE) { // ブーツ（2つで1組）: 筒・つま先・底・�
 }
 function knit(THREE) { // ニット（セーター）: 胴・そで・えり・すそ
   const g = new THREE.Group();
-  const body = mat(THREE, 0x5f9e6e, knitTex(THREE, 5, 3)), rib = mat(THREE, 0x4f8a5d, ribTex(THREE, 12));
+  const body = mat(THREE, 0xd04a3c, knitTex(THREE, 5, 3)), rib = mat(THREE, 0xb33a2f, ribTex(THREE, 12));
   const torso = mesh(THREE, new THREE.CylinderGeometry(0.36, 0.42, 0.62, 10), body); g.add(torso);
   const hem = mesh(THREE, new THREE.CylinderGeometry(0.43, 0.43, 0.1, 10), rib); hem.position.y = -0.32; g.add(hem);
   const neck = mesh(THREE, new THREE.TorusGeometry(0.17, 0.06, 4, 10), rib); neck.rotation.x = Math.PI / 2; neck.position.y = 0.32; g.add(neck);
@@ -150,6 +151,17 @@ function coat(THREE) { // コート: 長めの胴・えり・ボタン・ベル�
   const belt = mesh(THREE, new THREE.CylinderGeometry(0.43, 0.43, 0.08, 10), dark); belt.position.y = -0.08; belt.scale.z = 1.02; g.add(belt);
   return g;
 }
+function pants(THREE) { // ズボン: こし・2本の足・すそ
+  const g = new THREE.Group();
+  const m = mat(THREE, 0x2a2a30, furTex(THREE)), d = mat(THREE, 0x1e1e22, furTex(THREE));
+  const waist = mesh(THREE, new THREE.CylinderGeometry(0.4, 0.42, 0.3, 12), m); waist.position.y = 0.22; g.add(waist);
+  const band = mesh(THREE, new THREE.CylinderGeometry(0.41, 0.41, 0.07, 12), d); band.position.y = 0.38; g.add(band);
+  for (const s of [-1, 1]) {
+    const leg = mesh(THREE, new THREE.CylinderGeometry(0.19, 0.21, 0.6, 10), m); leg.position.set(s * 0.2, -0.2, 0); g.add(leg);
+    const cuff = mesh(THREE, new THREE.CylinderGeometry(0.215, 0.215, 0.08, 10), d); cuff.position.set(s * 0.2, -0.5, 0); g.add(cuff);
+  }
+  return g;
+}
 function muffler(THREE) { // マフラー: ぐるっと輪・たれたはし・フリンジ
   const g = new THREE.Group();
   const m = mat(THREE, 0x3f6fc6, knitTex(THREE, 10, 1)), stripe = mat(THREE, 0xf3ead8, knitTex(THREE, 10, 1));
@@ -166,7 +178,7 @@ function muffler(THREE) { // マフラー: ぐるっと輪・たれたはし・�
 }
 
 export function makePrize(THREE, id) {
-  const fn = { hat, boots, knit, coat, muffler }[id];
+  const fn = { hat, boots, knit, coat, muffler, pants }[id];
   return fn ? fn(THREE) : moko(THREE, prizeGlyph(id));
 }
 
@@ -183,8 +195,9 @@ export function pickPrize(avoid = []) {
 export function clothMat(THREE, id, part = 'main') {
   const c = {
     hat: { main: [0xd9483b, 'knit'], rib: [0xf3ead8, 'rib'], sub: [0xf3ead8, 'fur'] },
-    knit: { main: [0x5f9e6e, 'knit'], rib: [0x4f8a5d, 'rib'], sub: [0xf3ead8, 'knit'] },
-    coat: { main: [0xc89b62, 'fur'], rib: [0xa57c48, 'fur'], sub: [0x2a2320, ''], inner: [0xd9483b, 'knit'], pants: [0x26262a, 'fur'] },
+    knit: { main: [0xd04a3c, 'knit'], rib: [0xb33a2f, 'rib'], sub: [0xf3ead8, 'knit'] },
+    pants: { main: [0x2a2a30, 'fur'], rib: [0x1e1e22, 'fur'], sub: [0x2a2a30, ''] },
+    coat: { main: [0xc89b62, 'fur'], rib: [0xa57c48, 'fur'], sub: [0x2a2320, ''] },
     boots: { main: [0x9a6a3e, ''], rib: [0xfff4e0, 'fur'], sub: [0x3b2a20, ''] },
   }[id][part];
   const t = c[1] === 'knit' ? knitTex(THREE, 1, 1) : c[1] === 'rib' ? ribTex(THREE, 1) : c[1] === 'fur' ? furTex(THREE) : null;

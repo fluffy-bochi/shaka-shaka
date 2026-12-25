@@ -27,9 +27,9 @@ export function addFluffy(g) {
 export const wearList = () => st.wear;
 export function addWear(id) { // 着せる: 今日からさっそく着る
   if (!st.wear.includes(id)) st.wear = [...st.wear, id];
-  // 今着ているものはそのまま、新しいのを足す（胴に着るものは入れかえ）
+  // 今着ているものはそのまま、新しいのを足す
   const now = st.outfit && st.outfit.date === today() ? st.outfit.ids : [];
-  st.outfit = { date: today(), ids: [...now.filter((i) => i !== id && !(TORSO.includes(id) && TORSO.includes(i))), id] };
+  st.outfit = { date: today(), ids: [...now.filter((i) => i !== id), id] };
   save(); emit();
 }
 export function clearItems() { st = { fluffy: [], wear: [], got: [], outfit: null }; save(); emit(); }
@@ -39,13 +39,8 @@ export const gotList = () => [...st.got, ...st.fluffy.map((g) => 'e:' + g), ...s
 
 /* ---- 今日の服（日付が変わったら選びなおす） ---- */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-const TORSO = ['knit', 'coat']; // 胴に着るものは1つだけ
-function rollOutfit(have, must) {
-  const ids = [];
-  const torso = have.filter((i) => TORSO.includes(i));
-  if (must && TORSO.includes(must)) ids.push(must);
-  else if (torso.length && Math.random() < 0.7) ids.push(torso[Math.floor(Math.random() * torso.length)]);
-  for (const i of have) if (!TORSO.includes(i) && (i === must || Math.random() < 0.55)) ids.push(i);
+function rollOutfit(have) { // 1つずつ半分くらいの確率で着る（コートの中にニット・ズボンも着られる）
+  const ids = have.filter(() => Math.random() < 0.55);
   if (!ids.length && have.length) ids.push(have[Math.floor(Math.random() * have.length)]); // 何か1つは着る
   return ids;
 }
