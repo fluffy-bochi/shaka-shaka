@@ -3,6 +3,7 @@ import Emo from '../fluent';
 import { Speaker } from './Wake';
 import { MoodPopup } from './Record';
 import { GoalActButton, GoalActPicker } from './GoalAct';
+import { CoinIcon } from './Crane';
 
 const mono = { fontFamily: "'Space Mono',monospace" };
 const ndBtn = { width: 30, height: 30, background: 'none', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#55554e', cursor: 'pointer', flex: '0 0 auto', padding: 0 };
@@ -181,6 +182,11 @@ export default function Home({ v }) {
                 ? v.activeBuffGlyphs.slice(0, 1).map((g, i) => <Emo key={i} e={g} size={20} />)
                 : <span style={{ fontSize: 15 }}>🎭</span>}
             </button>
+            {/* クレーンゲームへ（コインの数） */}
+            <button onClick={v.goCrane} aria-label="クレーンゲーム" style={{ display: 'flex', alignItems: 'center', gap: 5, height: 38, background: 'rgba(255,255,255,.85)', border: 'none', borderRadius: 11, padding: '0 8px 0 6px', cursor: 'pointer' }}>
+              <CoinIcon size={22} /><span style={{ ...mono, fontSize: 14, fontWeight: 700, color: '#1b1b18' }}>{v.coins}</span>
+              <span style={{ fontFamily: 'Material Symbols Rounded', fontVariationSettings: "'FILL' 1", fontSize: 18, color: '#55554e' }}>sports_esports</span>
+            </button>
             <button onClick={v.goMypage} style={{ width: 38, height: 38, background: 'rgba(255,255,255,.85)', border: 'none', borderRadius: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Material Symbols Rounded', fontSize: 20, color: '#55554e', cursor: 'pointer' }}>person</button>
           </div>
         </div>
@@ -225,6 +231,7 @@ export default function Home({ v }) {
       </div>
       {/* 右下: きもち・できごと・体調（💬）／記録（＋） */}
       <div style={{ position: 'absolute', right: 20 + (v.shakaRight || 0), bottom: (v.run ? 136 : 80) - (v.coverNav ? 64 - v.coverNav.navH : 0), zIndex: 3, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {v.giftToday && <button onClick={v.openGift} aria-label="プレゼントをわたす" style={fab}><span style={{ fontFamily: 'Material Symbols Rounded', fontVariationSettings: "'FILL' 1", fontSize: 28, color: '#1b1b18' }}>redeem</span></button>}
         <button onClick={v.openMood} aria-label="きもち・できごと・体調" style={fab}><span style={{ fontFamily: 'Material Symbols Rounded', fontVariationSettings: "'FILL' 1", fontSize: 32, color: '#1b1b18' }}>chat_bubble</span></button>
         <button onClick={v.openRecordNow} aria-label="記録する" style={fab}><span style={{ fontFamily: 'Material Symbols Rounded', fontSize: 38, color: '#1b1b18', fontWeight: 300 }}>add</span></button>
       </div>

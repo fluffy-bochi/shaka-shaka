@@ -295,6 +295,17 @@ export default function MyPage({ v }) {
             </div>
           </div>
         </div>
+        <div style={label}>いぬ</div>
+        <div style={card}>
+          <div style={row(true)}>
+            <span style={{ fontSize: 16 }}>🎂</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 14 }}>いぬの誕生日</div>
+              <div style={{ ...mono, fontSize: 10.5, color: '#8a8a82', marginTop: 1 }}>前の日に プレゼントをえらべます</div>
+            </div>
+            <BirthdayBtn v={v} />
+          </div>
+        </div>
         <div style={label}>サンプル（デモ）</div>
         <div style={card}>
           <div style={row()}>
@@ -321,6 +332,20 @@ export default function MyPage({ v }) {
       {v.authOpen && <AuthGate v={v} />}
       {join && <ResearchJoin v={v} change={join === 'change'} onClose={() => setJoin(false)} />}
     </div>
+  );
+}
+
+/* いぬの誕生日（年はどれでもOK）: 日付をえらぶ */
+function BirthdayBtn({ v }) {
+  const ref = React.useRef(null);
+  const b = v.dogBirthday, y = new Date().getFullYear();
+  const open = () => { const el = ref.current; if (!el) return; try { el.showPicker(); } catch (e) { el.focus(); el.click(); } };
+  return (
+    <span style={{ position: 'relative', flex: '0 0 auto' }}>
+      <button onClick={open} style={{ border: 'none', background: 'none', fontSize: 13, fontWeight: 800, color: '#1b1b18', cursor: 'pointer', fontFamily: 'inherit', padding: '6px 4px' }}>{b ? Number(b.slice(0, 2)) + '月' + Number(b.slice(3)) + '日' : '決める'}</button>
+      <input ref={ref} type="date" value={b ? y + '-' + b : ''} onChange={(e) => { const d = e.target.value; if (d) v.setDogBirthday(d.slice(5)); }} aria-label="いぬの誕生日"
+        style={{ position: 'absolute', right: 0, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: 'none' }} />
+    </span>
   );
 }
 

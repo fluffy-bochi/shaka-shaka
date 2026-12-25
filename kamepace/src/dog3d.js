@@ -5,6 +5,9 @@
    - 読み込み中・失敗したとき・WebGL が使えないときは透過PNG（dog_3d.png）を出しておく
    - 古い iPad Pro でも重くならないように、画素数は最大2倍・動きは30コマ/秒・pause 中はかかない
    three.js は大きいので、はじめて使うときに読み込む */
+import { makeWearPart, clothMat } from './plush';
+import { todayOutfit, subscribeItems } from './items';
+
 export const DOG_PNG = '/chara/dog_3d.png';
 export const DOG_RATIO = 456 / 700; // 絵の 横 / 縦
 const FADE = 0.35; // モーションの切りかえ（秒）
@@ -137,6 +140,105 @@ function eyeFixer(model, gltf) {
 /* 返り値: { play(name, times), setBase(name), pause(bool), busy(), dispose() }。読み込み前に呼んでも、読み込み後に反映する */
 /* wide: 絵の四角より横に広くかく（横を向いたり転がったりしてもはみ出さないように。大きさは同じ）
    frame: 'face' で顔のアップ（中継のワイプ用） */
+/* 服・アクセを着せる。コートの中はニット・ズボンを取っていれば見える（前があいている）。服は いぬの体の形をそのまま写して少しふくらませ、同じ骨で動かす（体にぴったり・いっしょに動く）
+   体のメッシュ: Sphere＝胴（body の骨）・Sphere_2＝頭・Sphere_3＝白いところ（むね毛・腕・足）
+   マフラー・ぼんぼり・ボタンは骨にくっつける。返り値: つけたもの（着がえるときに外す） */
+function dressDog(THREE, model, ids) {
+  const out = [];
+  if (!ids.length) return out;
+  const meshes = {}, bones = {};
+  model.traverse((o) => { if (o.isSkinnedMesh && !o.userData.cloth) meshes[o.name] = o; if (o.isBone) bones[o.name] = o; });
+  // src のメッシュから、keep(頂点) な三角形だけを、法線の向きに off（関数でも）ふくらませて写す
+  const skinCopy = (src, keep, off, m, uvY = 1) => {
+    if (!src) return;
+    const g0 = src.geometry, P = g0.attributes.position, N = g0.attributes.normal, SI = g0.attributes.skinIndex, SW = g0.attributes.skinWeight;
+    const main = new Int32Array(P.count);
+    for (let v = 0; v < P.count; v++) { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (SW.getComponent(v, k) > w) { w = SW.getComponent(v, k); b = SI.getComponent(v, k); } main[v] = b; }
+    const info = (v) => ({ x: P.getX(v), y: P.getY(v), z: P.getZ(v), bone: src.skeleton.bones[main[v]].name });
+    const idx = g0.index ? g0.index.array : [...Array(P.count).keys()], keepIdx = [];
+    for (let t = 0; t < idx.length; t += 3) if (keep(info(idx[t])) && keep(info(idx[t + 1])) && keep(info(idx[t + 2]))) keepIdx.push(idx[t], idx[t + 1], idx[t + 2]);
+    if (!keepIdx.length) return;
+    // 同じ場所の頂点（角ばった面で分かれている）は、法線をならしてから広げる（すき間ができないように）
+    const key = (v) => `${P.getX(v).toFixed(4)},${P.getY(v).toFixed(4)},${P.getZ(v).toFixed(4)}`, acc = {};
+    for (let v = 0; v < P.count; v++) { const k = key(v); const a = acc[k] || (acc[k] = [0, 0, 0]); a[0] += N.getX(v); a[1] += N.getY(v); a[2] += N.getZ(v); }
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(P.count * 3), uv = new Float32Array(P.count * 2);
+    for (let v = 0; v < P.count; v++) {
+      const d = typeof off === 'function' ? off(info(v)) : off;
+      const a = acc[key(v)], l = Math.hypot(a[0], a[1], a[2]) || 1;
+      const x = P.getX(v) + a[0] / l * d, y = P.getY(v) + a[1] / l * d, z = P.getZ(v) + a[2] / l * d;
+      pos.set([x, y, z], v * 3);
+      uv.set([(Math.atan2(x, z) / (Math.PI * 2) + 0.5) * 6, y * 4 * uvY], v * 2); // まわりを一周して6目・たて4目
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('skinIndex', SI.clone()); g.setAttribute('skinWeight', SW.clone());
+    g.setIndex(keepIdx); g.computeVertexNormals();
+    const sm = new THREE.SkinnedMesh(g, m);
+    sm.userData.cloth = true; sm.frustumCulled = false;
+    sm.position.copy(src.position); sm.quaternion.copy(src.quaternion); sm.scale.copy(src.scale);
+    src.parent.add(sm); sm.bind(src.skeleton, src.bindMatrix);
+    out.push(sm);
+  };
+  const stick = (bone, o, pos, s) => { const b = bones[bone]; if (!b) return; o.position.fromArray(pos); o.scale.setScalar(s); o.traverse((m) => { if (m.isMesh) m.frustumCulled = false; }); b.add(o); out.push(o); };
+  const body = meshes.Sphere, head = meshes.Sphere_2, cream = meshes.Sphere_3;
+  const isArm = (v) => /^arm/.test(v.bone), isFoot = (v) => /^foot/.test(v.bone);
+  for (const id of ids) {
+    if (id === 'knit') {
+      const th = 0.045;
+      skinCopy(body, (v) => v.y > 0.38, th, clothMat(THREE, id)); // 胴（おしりの下まではつつまない）
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.72, th * 0.8, clothMat(THREE, id)); // そで（手は出す）
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.66 && v.y < 0.8, th * 0.8 + 0.02, clothMat(THREE, id, 'rib')); // そで口
+      skinCopy(body, (v) => v.y > 0.38 && v.y < 0.5, th + 0.025, clothMat(THREE, id, 'rib')); // すそのゴム編み
+    } else if (id === 'coat') {
+      // コート: 胴の上半分（まえは少しあいて むね毛が見える）＋ こしから下は まっすぐ広がるすそ（おしりを丸くつつまない）
+      const th = 0.07, open = (v) => v.z > 0.25 && Math.abs(v.x) < 0.1 + (0.95 - v.y) * 0.12;
+      skinCopy(body, (v) => v.y > 0.55 && !open(v), th, clothMat(THREE, id));
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.7, th * 0.8, clothMat(THREE, id)); // そで
+      skinCopy(cream, (v) => isArm(v) && v.y > 0.64 && v.y < 0.78, th * 0.8 + 0.02, clothMat(THREE, id, 'rib')); // そで口
+      // すそ: こし（y 0.6）から下へ広がる筒。まえは あいている
+      const gap = 0.42, skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.86, 0.62, 20, 1, true, gap, Math.PI * 2 - gap * 2), clothMat(THREE, id));
+      skirt.material.side = THREE.DoubleSide;
+      stick('body', skirt, [0, 0.13, -0.03], 1); // body の骨は y 0.3。すそは y 0.12〜0.74（上の胴と重ねて すきまをなくす）
+      // えり（左右に折りかえし）
+      for (const sx of [-1, 1]) {
+        const lap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.05), clothMat(THREE, id, 'rib'));
+        lap.rotation.set(-0.5, sx * 0.25, sx * 0.55);
+        stick('body', lap, [sx * 0.17, 0.62, 0.55], 1);
+      }
+      // ボタン: 右の前たての上に、コートの表面にそってならべる（胴は だ円 中心 y0.85 z-0.05・半径 x0.66 y0.65 z0.66 ＋厚み）
+      const btn = (x, y, z, ry) => {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.035, 10), clothMat(THREE, 'coat', 'sub'));
+        b.rotation.set(Math.PI / 2, 0, 0); const g = new THREE.Group(); g.add(b); g.rotation.y = ry;
+        stick('body', g, [x, y - 0.3, z], 1); // body の骨は y 0.3
+      };
+      for (const y of [0.9, 0.74]) {
+        const x = 0.1 + (0.95 - y) * 0.12 + 0.09, R = 0.66 + th, dy = (y - 0.85) / (0.65 + th), dx = x / R;
+        const z = -0.05 + R * Math.sqrt(Math.max(0, 1 - dx * dx - dy * dy)) + 0.01;
+        btn(x, y, z, Math.atan2(x, z + 0.05));
+      }
+      { const r = 0.81, a = 0.6; btn(Math.sin(a) * r, 0.45, Math.cos(a) * r - 0.02 + 0.01, a); } // すその上
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.73, 0.09, 20, 1, true, gap * 0.6, Math.PI * 2 - gap * 1.2), clothMat(THREE, id, 'rib'));
+      belt.material.side = THREE.DoubleSide;
+      stick('body', belt, [0, 0.42, -0.03], 1);
+    } else if (id === 'pants') { // ズボン: 胴の下のほう（おしり）と足の上
+      skinCopy(body, (v) => v.y < 0.62, 0.035, clothMat(THREE, 'pants'));
+      skinCopy(cream, (v) => isFoot(v) && v.y > 0.14, 0.03, clothMat(THREE, 'pants'));
+      skinCopy(cream, (v) => isFoot(v) && v.y > 0.14 && v.y < 0.24, 0.045, clothMat(THREE, 'pants', 'rib')); // すそ
+    } else if (id === 'hat') {
+      skinCopy(head, (v) => v.bone === 'head' && v.y > 2.02, 0.06, clothMat(THREE, 'hat'));
+      skinCopy(head, (v) => v.bone === 'head' && v.y > 1.98 && v.y < 2.16, 0.09, clothMat(THREE, 'hat', 'rib')); // ふち
+      stick('head', makeWearPart(THREE, 'hat').children[2], [0, 1.6, -0.05], 1.6); // ぼんぼり
+    } else if (id === 'boots') {
+      skinCopy(cream, (v) => isFoot(v), 0.05, clothMat(THREE, 'boots'));
+      skinCopy(cream, (v) => isFoot(v) && v.y > 0.16 && v.y < 0.26, 0.08, clothMat(THREE, 'boots', 'rib')); // ふわふわのふち
+    } else if (id === 'muffler') {
+      stick('body', makeWearPart(THREE, 'muffler'), [0, 0.25, 0.02], 1.85);
+    }
+  }
+  return out;
+}
+
 export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
   const img = document.createElement('img');
   img.src = DOG_PNG; img.alt = '';
@@ -145,6 +247,7 @@ export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
   let dead = false, raf = 0, ro = null, renderer = null, canvas = null, paused = false;
   let want = { base, once: null }; // 読み込み前に頼まれたこと
   let api = null; // 読み込み後の本体
+  let unsubItems = () => {};
   loadModel().then(({ THREE, SkeletonUtils, gltf }) => {
     if (dead) return;
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
@@ -195,6 +298,14 @@ export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
     // 正面から全身が入るように（体を動かす分すこし余白）。大きさは idle の最初のポーズで決める（本と椅子は入れない）
     const parents = props.map(p => p.parent); props.forEach(p => p.parent && p.parent.remove(p));
     const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    // 今日の服（クレーンゲームで取って「着せる」にしたもの）。大きさの計算のあとにつける。着せたらすぐ着がえる
+    let worn = [];
+    const redress = () => {
+      worn.forEach((o) => { if (o.parent) o.parent.remove(o); if (o.geometry && o.userData.cloth) o.geometry.dispose(); });
+      try { worn = dressDog(THREE, model, todayOutfit()); } catch (e) { console.warn('dressDog', e); worn = []; }
+    };
+    redress();
+    unsubItems = subscribeItems(redress);
     props.forEach((p, i) => parents[i] && parents[i].add(p));
     const READ_S = 3.11 / 3.534; // idle の高さ ÷ 椅子にすわった読書の高さ（Blender で測った値）
     const propsTick = (st) => {
@@ -246,7 +357,7 @@ export function mountDog(el, { base = 'idle', wide = 1, frame = 'body' } = {}) {
     busy() { return api ? api.busy() : true; }, // 1回きりのモーション中か
     turn(a) { if (api) api.turn(a); else want.yaw = a; },
     dispose() {
-      dead = true; cancelAnimationFrame(raf); if (ro) ro.disconnect();
+      dead = true; cancelAnimationFrame(raf); if (ro) ro.disconnect(); unsubItems();
       if (renderer) { renderer.dispose(); renderer.forceContextLoss(); }
       if (canvas) canvas.remove(); img.remove();
       delete el.dataset.dog; el.dogCtl = null;
