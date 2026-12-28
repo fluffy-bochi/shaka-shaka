@@ -1708,7 +1708,7 @@ export default class App extends React.Component {
       (this.negBodies || []).forEach(n => { if (n.run === rd.startAt) { n.run = null; n.nk = nk0; } });
       if (nk0) collected = collected.map(c => { if (c.run !== rd.startAt) return c; const { run, ...rest } = c; return { ...rest, nk: nk0 }; }); // eslint-disable-line no-unused-vars
     }
-    if (!isEdit && isToday && earnCoin(recDate, slotId)) this.coinToast(); // 朝・日中・夜の最初の記録でコイン1まい（アプリ版と同じ）
+    if (!isEdit && isToday && earnCoin(recDate, 'day')) this.coinToast(); // その日最初の手作業の記録でコイン1まい（時間帯は関係なし。アプリ版と同じ）
     this.setState({
       run: fromRun ? null : this.state.run,
       // リストで記録したらリストは空に。実行画面から記録したときは、実行した行動だけリストのカードから外す（実行していない行動は残す）
@@ -3683,7 +3683,7 @@ export default class App extends React.Component {
       this.save();
       return;
     }
-    if (earnCoin(today, 'yoru')) this.coinToast(); // 就寝前の記録＝夜のコイン
+    if (earnCoin(today, 'yoru', true)) this.coinToast(); // 就寝前の記録＝夜のコイン（0時すぎでも。前の日をあとから入れたときは上で return）
     const cal = this.calibNight(today, d.fat, !!d.seen);
     const bedLog = [...(this.state.bedLog || []).filter(b => b.date !== today), { date: today, ts: now.getTime(), hm, cond: d.cond, mood: d.mood, fatigue: d.fat, note: (d.note || '').trim(), pred: cal.predicted, seen: !!d.seen, ...(d.keep ? { keep: true } : {}) }];
     this.applyFatigue(d.fat, '就寝時の疲労', { bedLog, bedFlow: true, bedDay: today, ...cal.patch }, today);
