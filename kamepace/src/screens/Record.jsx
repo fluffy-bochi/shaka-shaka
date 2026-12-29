@@ -331,6 +331,13 @@ function Confirm({ v }) {
             <span style={msIcon(17, '#55554e', false)}>bookmark_add</span>テンプレートへ
           </button>
         </div>
+        {/* 予定の枠に入れるとき: 同じ名前の予定には、つぎからこの行動を自動で入れる */}
+        {v.frameAutoName && (
+          <button onClick={v.toggleFrameAuto} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', marginTop: 16, border: '1.5px solid ' + (v.frameAuto ? '#1b1b18' : '#e4e1d8'), borderRadius: 12, background: v.frameAuto ? '#f2f9d6' : '#fff', padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+            <span style={msIcon(20, '#1b1b18', v.frameAuto)}>{v.frameAuto ? 'check_box' : 'check_box_outline_blank'}</span>
+            <span style={{ flex: 1, fontSize: 12.5, fontWeight: 700, color: '#1b1b18', lineHeight: 1.5 }}>「{v.frameAutoName}」の予定には、この行動を自動で入れる</span>
+          </button>
+        )}
         {v.isEditFlow && (
           <button onClick={v.trashOriginal} style={{ display: 'flex', alignItems: 'center', gap: 4, margin: '22px auto 0', border: 'none', background: 'none', color: '#d9534f', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit' }}>削除</button>
         )}

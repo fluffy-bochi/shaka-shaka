@@ -1532,6 +1532,7 @@ export default class App extends React.Component {
   }
 
   commitSearch = () => {
+    this._frameTemplates = null;
     const items = this.state.searchCart;
     // 編集モード: 元の記録を取り除いたうえで置き換える
     const isEdit = this.state.confirmOrigin === 'edit' && Array.isArray(this.state.editIdxs);
@@ -1539,9 +1540,11 @@ export default class App extends React.Component {
     let baseEntries = editSet ? this.state.entries.filter((_, i) => !editSet.has(i)) : this.state.entries;
     // 枠（カレンダー取り込みの予定）に記録するときは、同じ予定名の「空枠(needsSetup)」を必ず除く。
     // editIdxs は配列インデックスなので同期等でズレることがあり、それでも空枠が残らないようにする
+    // 入れる枠: 開いた枠（editIdxs）。同じ名前のほかの日・ほかの時間の枠は消さない（くり返しの予定が消えないように）
+    const frameOrig = this.state.framePlan ? (() => { const e0 = (this.state.editIdxs || []).map(i => this.state.entries[i]).find(e => e && e.needsSetup); return e0 || null; })() : null;
     if (this.state.framePlan) {
       const fp = this.state.framePlan;
-      baseEntries = baseEntries.filter(e => !(e.needsSetup && !e.delta && e.plan === fp));
+      baseEntries = baseEntries.filter(e => !(e.needsSetup && !e.delta && e.plan === fp && (!frameOrig || (e.date === frameOrig.date && e.from === frameOrig.from))));
     }
     if (!items.length) {
       if (isEdit) this.trashOriginal(); // カートを空にして確定 = ゴミ箱へ
@@ -1685,6 +1688,25 @@ export default class App extends React.Component {
     const recNote = (this.state.recNote || '').trim();
     const recTitle = (this.state.recTitle || '').trim();
     newEntries.forEach((e, k) => { e.gid = gid; if (k === 0 && recNote) e.note = recNote; else delete e.note; if (k === 0 && recTitle) e.postTitle = recTitle; else delete e.postTitle; });
+    // 枠に入れた行動は、もとの予定の id（srcId）を引きつぐ: つぎにカレンダーを読んだとき「消えた予定」とまちがえて、また枠を入れないように
+    // 枠に入れたあとで編集したときも、予定の id を引きつぐ
+    const calSrc = (frameOrig && frameOrig.srcId) || (isEdit ? (((this.state.editIdxs || []).map(i => this.state.entries[i]).find(e => e && /^(cal:|sched:|devcal:)/.test(String(e.srcId || ''))) || {}).srcId || '').split('#')[0] : '');
+    if (calSrc) newEntries.forEach((e, k) => { if (!e.srcId) e.srcId = k === 0 ? calSrc : calSrc + '#' + k; });
+    // 「同じ名前の予定には、この行動を自動で入れる」: テンプレにして、まだ空いている同じ名前の枠にも入れる
+    let autoFillN = 0;
+    if (framePlan && !this.state.frameAuto) {
+      const tk = normTitle(framePlan), cur = (this.state.templates || {})[tk];
+      if (cur && cur.auto) this._frameTemplates = { ...this.state.templates, [tk]: { ...cur, auto: false } }; // チェックを外したら自動はやめる
+    }
+    if (framePlan && this.state.frameAuto) {
+      const tk = normTitle(framePlan);
+      const tasks = items.map((t, i) => ({ name: t.name, glyph: t.glyph, min: durMins[i] || learnMin[i] || 30, fat: this.effFat(t, durMins[i] || learnMin[i] || 30) }));
+      const templates = { ...(this.state.templates || {}) };
+      templates[tk] = { ...(templates[tk] || {}), act: guessAct(framePlan) || '', delta: tasks.reduce((a, t) => a + t.fat, 0), tasks, auto: true };
+      this._frameTemplates = templates;
+      const filled = this.fillFramesWithTemplate(baseEntries, framePlan, templates[tk]);
+      autoFillN = filled.n; baseEntries = filled.entries;
+    }
     // 編集: タスクの記録とのつながり（taskrec の srcId・まとめたタスク）を引き継ぐ。切れるとタスクが未完了に戻ってしまう
     if (isEdit && newEntries.length) {
       const origs = (this.state.editIdxs || []).map(i => this.state.entries[i]).filter(Boolean);
@@ -1709,7 +1731,7 @@ export default class App extends React.Component {
     if (sym.extraEntries.length) newEntries.push(...sym.extraEntries);
     const entries = sortEntries([...baseEntries, ...newEntries]);
     const anyImmediate = newEntries.some(r => !r.planned);
-    const toastMsg = isEdit ? 'へんこうしました' : (anyImmediate ? 'きろくしました' : '予定を追加した（時間どおりに記録）');
+    const toastMsg = (isEdit ? 'へんこうしました' : (anyImmediate ? 'きろくしました' : '予定を追加した（時間どおりに記録）')) + (autoFillN ? '（同じ名前の予定' + autoFillN + '件にも入れました）' : '');
     // マイナス（回復）の記録は山から引かず、そのぶんの絵文字をシャカで降らせて衝突で消す。
     // 降らせた回復には記録ごとの印（nk）をつけ、編集したときに、その記録で消したぶんを戻せるようにする
     const negGlyphs = [];
@@ -1757,6 +1779,7 @@ export default class App extends React.Component {
         : (this.state.confirmOrigin === 'run' && this.state.run && this.state.run.fromList)
           ? (() => { const done = new Set(this.state.run.doneUids || []), items = this.state.pickList.items.filter(x => !done.has(x.uid)); return { ...this.state.pickList, items, ...(items.length ? null : { name: '', tplKey: null }) }; })()
           : this.state.pickList,
+      ...(this._frameTemplates ? { templates: this._frameTemplates } : null), frameAuto: false,
       entries, lastMins, tapLine: isEdit ? this.state.tapLine : null, lastRec: isEdit ? this.state.lastRec : { ts: Date.now(), rec: newEntries.length > 0 && newEntries.every(e => (e.delta || 0) < 0) }, screen: anyImmediate ? 'shaka' : 'home', dayOffset: 0, searchStep: null, searchCart: [], keywords: [''], resolvedIdx: [], cart: {}, catId: null, confirmMode: 'duration', editIdxs: null, confirmOrigin: 'search', framePlan: null, recordDate: null, anchorEnd: null, confirmAnchor: null, recNote: '', recTitle: '', editGid: null,
       toast: sym.buffAdded ? '記録＋「' + sym.buffAdded + '」を今の調子に追加' : toastMsg,
       activeBuffs: sym.activeBuffs,
@@ -3622,6 +3645,7 @@ export default class App extends React.Component {
       screen: 'record', slotId: this.slotOf(e),
       searchStep: null, catId: null, cart: {},
       confirmOrigin: 'edit', editIdxs: [idx], framePlan: e.plan || e.title,
+      frameAuto: !!(getTemplate(this.state.templates, e.plan || e.title) || {}).auto,
       confirmMode: 'time', startTime: e.from || '', endTime: e.to || '',
       keywords: [''], searchCart: [], resolvedIdx: [], moreKw: null, intensityId: null,
       slotMenuOpen: false, degreeItem: null, planDetailId: null, planAddOpen: false,
@@ -5273,6 +5297,31 @@ export default class App extends React.Component {
   /* カレンダーの予定は「枠」（タイトルだけ）として取り込む。
      - テンプレ（タスク構成つき）があれば自動適用: 枠の時間をタスクに配分して記録
      - 初めてのタイトルは行動待ちの枠として置く（ホームでタップして行動を入れる → テンプレ保存） */
+  /* 同じ名前のまだ空いている枠（今日より先・行動未入力）に、テンプレの行動を時間の割合で入れる。もどり値 { entries, n } */
+  fillFramesWithTemplate(entries, name, tmpl) {
+    if (!tmpl || !Array.isArray(tmpl.tasks) || !tmpl.tasks.length) return { entries, n: 0 };
+    const now = Date.now(), t0 = todayStr();
+    let n = 0;
+    const out = [];
+    entries.forEach(e => {
+      if (!(e.needsSetup && !e.delta && !e.exp && e.plan === name && e.date >= t0 && e.from && e.to && entryEndTs(e) > now)) { out.push(e); return; }
+      let span = Math.round((hmToTsOn(e.date, e.to) - hmToTsOn(e.date, e.from)) / 60000); if (span <= 0) span += 1440; span = Math.max(1, span);
+      const tTotal = tmpl.tasks.reduce((a, t) => a + (t.min || 0), 0) || tmpl.tasks.length * 30;
+      let cur = 0;
+      tmpl.tasks.forEach((task, k) => {
+        const last = k === tmpl.tasks.length - 1;
+        const min = Math.max(1, last ? span - cur : Math.round(span * (task.min || 30) / tTotal));
+        const fh = task.min ? (task.fat * 60 / task.min) : (task.fat || 0);
+        const delta = Math.round(fh * min / 60) || (fh < 0 ? -1 : 1);
+        const ne = { from: this.addHm(e.from, cur), to: this.addHm(e.from, cur + min), title: task.name, act: guessAct(task.name) || tmpl.act || '', mood: '🙂', delta, exp: false, date: e.date, glyph: task.glyph, min, plan: name, _new: true, gid: 'g' + now.toString(36) + n };
+        if (e.srcId) ne.srcId = k === 0 ? e.srcId : e.srcId + '#' + k;
+        if (hmToTsOn(e.date, ne.to) > now) { ne.planned = true; ne.dropped = 0; }
+        cur += min; out.push(ne);
+      });
+      n++;
+    });
+    return { entries: out, n };
+  }
   importEvents(items, days, prefix) {
     if (!Array.isArray(items)) return 0;
     this._lastImportSeen = items.length;
@@ -5295,7 +5344,8 @@ export default class App extends React.Component {
       if (to < from) to = this.addHm(to, 1440); // 0時をまたぐ予定は 25:00 のように
       // 0時〜5時に始まる予定は、前日の夜（24時〜29時）として置く
       if (it.from && from < '05:00') { date = shiftDate(date, -1); from = this.addHm(from, 1440); to = this.addHm(to, 1440); }
-      const tmpl = getTemplate(this.state.templates, title);
+      const tmpl0 = getTemplate(this.state.templates, title);
+      const tmpl = tmpl0 && tmpl0.auto ? tmpl0 : null; // 「同じ名前の予定に自動で入れる」にした予定だけ
       if (tmpl && Array.isArray(tmpl.tasks) && tmpl.tasks.length) {
         // テンプレ自動適用: 枠の時間をテンプレのタスク構成比で配分（日またぎは+24h補正）
         let spanMin = Math.round((hmToTsOn(date, to) - hmToTsOn(date, from)) / 60000);
@@ -6049,6 +6099,7 @@ export default class App extends React.Component {
       goHome: this.goHome, goShaka: this.goShaka, goMypage: this.goMypage, goSleep: this.goSleep,
       moodOpen: !!st.moodOpen, openMood: this.openMood, closeMood: this.closeMood, commitMood: this.commitMood,
       recNote: st.recNote || '', setRecNote: (t) => this.set({ recNote: t }),
+      frameAutoName: st.framePlan || '', frameAuto: !!st.frameAuto, toggleFrameAuto: () => this.set({ frameAuto: !st.frameAuto }),
       recTitle: st.recTitle || '', setRecTitle: (t) => this.set({ recTitle: t }), recTitleAuto, recGlyph: scTop ? scTop.glyph : '📝',
       moodNote: st.moodNote || '', onMoodNote: this.onMoodNote,
       moodChoices: MOODS.map(m => ({ id: m.id, glyph: m.glyph, name: m.name, kind: m.kind, axis: m.axis || 'mind', on: st.moodId === m.id, onPick: () => this.pickMood(m.id) })),
