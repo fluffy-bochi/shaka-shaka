@@ -524,6 +524,42 @@ export default class App extends React.Component {
   // 時刻は「今日（1日の区切りは就寝 or 朝5時）」の 00:00 起点。0時を過ぎても就寝前なら 24:30 のように 24 以上
   hmToTs(hm) { return hmToTsOn(todayStr(), hm); }
   tsToHm(ts) { return tsToHmOn(todayStr(), ts); }
+  /* 所要時間モードの「全体」: 何時から何時まで（何もしなければ、記録のときに並ぶ時刻をそのまま見せる）。
+     durRange を入れたら、その時間の中で配分して開始から順にならべる */
+  durDefaultFrom(totalMin) {
+    const st = this.state;
+    const isEdit = st.confirmOrigin === 'edit' && Array.isArray(st.editIdxs);
+    const editSet = isEdit ? new Set(st.editIdxs) : null;
+    const baseEntries = editSet ? st.entries.filter((_, i) => !editSet.has(i)) : st.entries;
+    const slotId = st.slotId || this.slotNow();
+    const slot = this.slotDef(slotId);
+    let recDate = st.recordDate || this.homeDateStr();
+    if (isEdit && st.editIdxs.length) { const oe = st.entries[st.editIdxs[0]]; if (oe && oe.date) recDate = oe.date; }
+    const isToday = recDate === todayStr();
+    const nowMin = Math.floor(Date.now() / 60000) * 60000;
+    const nowSlot = this.slotNow();
+    const anchorSlotOk = st.anchorEnd ? this.slotOf({ from: st.anchorEnd }) === slotId : nowSlot === slotId;
+    const anchor = (!isEdit && isToday && !st.anchorEnd && anchorSlotOk) ? st.confirmAnchor : null;
+    const endAnchor = (!isEdit && isToday && anchorSlotOk)
+      ? (st.anchorEnd ? hmToTsOn(recDate, st.anchorEnd) : (anchor === 'end' || (!anchor && slotId === nowSlot) ? nowMin : null)) : null;
+    if (isEdit) {
+      const editOrig = st.editIdxs.map(i => st.entries[i]).filter(e => e && e.from).sort((a, b) => a.from.localeCompare(b.from))[0];
+      const editSlots = st.editIdxs.map(i => st.entries[i]).filter(Boolean).map(e => this.slotOf(e));
+      if (editOrig && editSlots.includes(slotId)) return editOrig.from;
+    }
+    if (anchor === 'start') return this.tsToHm(nowMin);
+    if (endAnchor != null) return this.tsToHm(endAnchor - totalMin * 60000);
+    const off = baseEntries.filter(e => e.date === recDate && !e.exp && !e.planned && this.slotOf(e) === slotId).reduce((a, e) => a + entryMin(e), 0);
+    return this.slotHm(slot, off);
+  }
+  durSpan(r) { let d = Math.round((this.hmToTs(r.to) - this.hmToTs(r.from)) / 60000); if (d <= 0) d += 1440; return Math.max(1, d); }
+  setDurRange = (k, hm) => {
+    if (!hm) return;
+    const st = this.state;
+    const cur = st.durRange || (() => { const t = st.searchTotalMin || ((st.searchCart || []).length * 30) || 30; const f = this.durDefaultFrom(t); return { from: f, to: this.addHm(f, t) }; })();
+    const r = { ...cur, [k]: hm };
+    this.set({ durRange: r, searchTotalMin: this.durSpan(r) });
+  };
   timeSpanMin() { const s = this.hmToTs(this.state.startTime), t = this.hmToTs(this.state.endTime); const d = Math.round((t - s) / 60000); return d < 1 ? 1 : d; }
 
   /* ================= categories / plans / search pools ================= */
@@ -1167,7 +1203,7 @@ export default class App extends React.Component {
   };
   clearKeyword = (i) => { const k = [...this.state.keywords]; if (k.length > 1) k.splice(i, 1); else k[0] = ''; this.set({ keywords: k }); };
   runSearch = () => { if (!this.state.keywords.some(k => (k || '').trim())) return; this.set({ searchStep: 'results', resolvedIdx: [] }); };
-  goSearchConfirm = () => { if (this.state.searchCart.length) this.set({ searchStep: 'confirm', confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'search' }); };
+  goSearchConfirm = () => { if (this.state.searchCart.length) this.set({ searchStep: 'confirm', durRange: null, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'search' }); };
   /* 時刻モード: 各行動は独立した時間範囲 ranges:[{from,to}] を1つ以上持つ。順不同・重複OK・全体長は個別で変わらない */
   rangeMin(r) { let d = Math.round((this.hmToTs(r.to) - this.hmToTs(r.from)) / 60000); if (d <= 0) d += 1440; return Math.max(1, d); }
   setConfirmMode = (mode) => {
@@ -1354,7 +1390,9 @@ export default class App extends React.Component {
   /* キーボード入力: 合計分を直接指定 */
   setTotalMin = (m) => {
     const v = Math.max(1, Math.round(Number(m) || 0) || 1);
-    this.set({ searchTotalMin: v });
+    // 全体の時間を決めているときは、終わりはそのままで始まりを動かす
+    const r = this.state.durRange;
+    this.set(r ? { searchTotalMin: v, durRange: { from: this.addHm(r.to, -v), to: r.to } } : { searchTotalMin: v });
   };
   /* キーボード入力: 行の分を直接指定（他の行の分は維持し、合計を作り直す） */
   setRowMin = (idx, m) => {
@@ -1526,9 +1564,11 @@ export default class App extends React.Component {
     const isFuture = recDate > todayStr(); // 明日以降の記録は予定あつかい（その日になるまで降らせない）
     // 所要時間モードの各行の分（比率×合計）。枠（取り込み予定）がある時は合計＝全体の時間(startTime→endTime)。
     const frameFill = this.state.framePlan && this.state.startTime && this.state.endTime;
+    // 所要時間モードで「全体」の時間を自分で決めたとき: その中で配分して、開始から順にならべる
+    const rangeFill = !timeMode && !frameFill && this.state.durRange ? this.state.durRange : null;
     let frameCursor = 0; // 枠内での経過分（所要時間モードで枠の開始から連続配置）
     const fr = (this.state.searchFracs && this.state.searchFracs.length === n) ? this.state.searchFracs : Array(n).fill(1 / n);
-    const durTotal = frameFill ? this.timeSpanMin() : (this.state.searchTotalMin || (n * 30));
+    const durTotal = frameFill ? this.timeSpanMin() : rangeFill ? this.durSpan(rangeFill) : (this.state.searchTotalMin || (n * 30));
     const durMins = fr.map(f => Math.max(1, Math.round(f * durTotal)));
     if (durMins.length) { const d = durTotal - durMins.reduce((a, b) => a + b, 0); durMins[n - 1] = Math.max(1, durMins[n - 1] + d); }
     // 記録した時＝終わった時: 所要時間モードの記録は、終わりの時刻から逆にならべる。
@@ -1594,11 +1634,12 @@ export default class App extends React.Component {
           });
           learnMin[i] = sum;
         }
-      } else if (frameFill) {
-        // 枠（取り込み予定）: 全体の時刻(startTime→endTime)の中に、開始から連続して割り当てる
+      } else if (frameFill || rangeFill) {
+        // 枠（取り込み予定）・自分で決めた全体の時間: 全体の時刻の中に、開始から連続して割り当てる
         const min = durMins[i];
-        const fromHm = this.addHm(this.state.startTime, frameCursor);
-        const toHm = this.addHm(this.state.startTime, frameCursor + min);
+        const base = rangeFill ? rangeFill.from : this.state.startTime;
+        const fromHm = this.addHm(base, frameCursor);
+        const toHm = this.addHm(base, frameCursor + min);
         const planned = isFuture || hmToTsOn(recDate, toHm) > now;
         newEntries.push(mkEntry(t, min, fromHm, toHm, planned, taskKey));
         frameCursor += min; learnMin[i] = min;
@@ -2626,7 +2667,7 @@ export default class App extends React.Component {
     const name = (pl.name || '').trim();
     const cart = this.cartFromList(pl.items, name);
     const total = cart.reduce((a, c) => a + (c.defMin || 30), 0) || 30;
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: cart, searchTotalMin: total, searchFracs: cart.map(c => (c.defMin || 30) / total), confirmMode: 'duration', cart: {}, confirmOrigin: 'list', confirmAnchor: anchor === 'start' || anchor === 'end' ? anchor : null });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cart, searchTotalMin: total, searchFracs: cart.map(c => (c.defMin || 30) / total), confirmMode: 'duration', cart: {}, confirmOrigin: 'list', confirmAnchor: anchor === 'start' || anchor === 'end' ? anchor : null });
   };
   /* ================= タスク実行（START） =================
      run = { items: リストの行と同じ形, cur: いまの行, segs: [{ uid, a, b }]（行ごとの実行区間・b=null は実行中）, name, fromList }。
@@ -2827,7 +2868,7 @@ export default class App extends React.Component {
     this.setRun({ ...r, segs, doneUids: done.map(li => li.uid) });
     // 確認画面は所要時間モードで、終わり（記録を押した時刻）にそろえる。分を変えても終わりは変わらない
     const cartD = cart.map(({ ranges, ...c }) => c); // eslint-disable-line no-unused-vars
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: cartD, searchTotalMin: total, searchFracs: cartD.map(c => c.defMin / total), confirmMode: 'duration', startTime: hmOf(Math.min(start, end - 60000)), endTime: hmOf(end), anchorEnd: hmOf(end), cart: {}, confirmOrigin: 'run', framePlan: null, recordDate: null });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cartD, searchTotalMin: total, searchFracs: cartD.map(c => c.defMin / total), confirmMode: 'duration', startTime: hmOf(Math.min(start, end - 60000)), endTime: hmOf(end), anchorEnd: hmOf(end), cart: {}, confirmOrigin: 'run', framePlan: null, recordDate: null });
   };
   goRun = () => { if (this.state.run) this.set({ screen: 'run', runAdd: false }); };
   /* 実行中のタスクのタブ: チェックしたタスクは、いま実行中の行動の記録にまとめる（タスクの行動として別に記録しない＝がんばりを二重にしない）。
@@ -3050,7 +3091,7 @@ export default class App extends React.Component {
     const totalMin = plan.tasks.reduce((a, t) => a + (t.min || 0), 0) || plan.tasks.length * 30;
     const cart = plan.tasks.map((t, i) => { const fh = t.min ? (t.fat * 60 / t.min) : t.fat; return { id: 'scp' + Date.now() + i, name: t.name, glyph: t.glyph, fh, kw: [plan.name, t.name], picks: [], plan: plan.name }; });
     const fracs = plan.tasks.map(t => (t.min || 30) / totalMin);
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: cart, searchTotalMin: totalMin, searchFracs: fracs, confirmMode: 'duration', planDetailId: null, planAddOpen: false, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'plan' });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cart, searchTotalMin: totalMin, searchFracs: fracs, confirmMode: 'duration', planDetailId: null, planAddOpen: false, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'plan' });
   }
   openPlan = (id) => { const p = this.planById(id); if (p) this.planToConfirm(p); };
   closePlan = () => this.set({ planDetailId: null });
@@ -3111,7 +3152,7 @@ export default class App extends React.Component {
     const allMins = merged.map(c => c.defMin || 30);
     const allTotal = allMins.reduce((a, b) => a + b, 0) || 30;
     const allFracs = allMins.map(m => m / allTotal);
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: merged, searchTotalMin: allTotal, searchFracs: allFracs, cart: {}, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'cat' });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: merged, searchTotalMin: allTotal, searchFracs: allFracs, cart: {}, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'cat' });
   };
   toggleTemplateToast = () => {
     this.set({ toast: 'テンプレに保存しました' });
@@ -3152,7 +3193,7 @@ export default class App extends React.Component {
     const noteE = idxs.map(i => entries[i]).find(e => e && e.note);
     this.set({
       screen: 'record', slotId: this.slotOf(first),
-      searchStep: 'confirm', confirmOrigin: 'edit', editIdxs: idxs, framePlan: planName || null,
+      searchStep: 'confirm', durRange: null, confirmOrigin: 'edit', editIdxs: idxs, framePlan: planName || null,
       editGid: (first && first.gid) || null, recNote: noteE ? noteE.note : '', recTitle: (idxs.map(i => entries[i]).find(e => e && e.postTitle) || {}).postTitle || '',
       searchCart: items, searchTotalMin: total, searchFracs: mins.map(m => m / total),
       confirmMode: anyPlanned ? 'time' : 'duration',
@@ -5456,7 +5497,10 @@ export default class App extends React.Component {
     const timeMode = st.confirmMode === 'time';
     // 枠（取り込み予定）がある時は「全体の時間(startTime→endTime)」を合計に使う＝その中で分配する
     const overallActive = !!(st.framePlan && st.startTime && st.endTime);
-    const totalMin = (timeMode || overallActive) ? this.timeSpanMin() : (st.searchTotalMin || (scCount * 30) || 30);
+    const totalMin = (timeMode || overallActive) ? this.timeSpanMin() : st.durRange ? this.durSpan(st.durRange) : (st.searchTotalMin || (scCount * 30) || 30);
+    // 所要時間モードの「全体」: 決めていなければ、記録したときに並ぶ時刻（ふつうは いま で終わる）
+    const durFromHm = !timeMode && !overallActive && st.searchStep === 'confirm' ? (st.durRange ? st.durRange.from : this.durDefaultFrom(totalMin)) : null;
+    const durToHm = durFromHm ? (st.durRange ? st.durRange.to : this.addHm(durFromHm, totalMin)) : null;
     const mins = fr0.map(f => Math.max(1, Math.round(f * totalMin)));
     if (mins.length) { const d = totalMin - mins.reduce((a, b) => a + b, 0); mins[mins.length - 1] = Math.max(1, mins[mins.length - 1] + d); }
     // 各行動の分: 時刻モードは range 合計、所要時間モードは配分
@@ -5890,6 +5934,9 @@ export default class App extends React.Component {
       overallFromHm: st.startTime, overallToHm: st.endTime,
       onOverallFrom: (hm) => { if (hm) this.set({ startTime: hm }); },
       onOverallTo: (hm) => { if (hm) this.set({ endTime: hm }); },
+      durFromHm, durToHm, durRangeSet: !!st.durRange,
+      onDurFrom: (hm) => this.setDurRange('from', hm), onDurTo: (hm) => this.setDurRange('to', hm),
+      onDurReset: () => this.set({ durRange: null }),
       onOverallStepFromH: (dir) => this.set({ startTime: this.addHm(st.startTime || '9:00', dir * 60) }),
       onOverallStepToH: (dir) => this.set({ endTime: this.addHm(st.endTime || '10:00', dir * 60) }),
       overallSpanText: overallActive ? this.fmtMin(this.timeSpanMin()) : '',

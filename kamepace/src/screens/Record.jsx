@@ -257,6 +257,16 @@ function Confirm({ v }) {
             <input type="date" value={v.recordDate} onChange={(e) => e.target.value && v.onRecordDate(e.target.value)} style={{ ...timeIn, width: 'auto', padding: '4px 8px' }} />
           </div>
         )}
+        {/* 所要時間モード: 全体の時間（はじめは 記録した時刻＝終わり。変えるとその中で配分） */}
+        {v.isDurationMode && !v.hasOverallTime && v.durFromHm && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap', marginTop: 10 }}>
+            <span style={{ fontSize: 12, color: '#55554e', marginRight: 4 }}>全体</span>
+            <input type="time" value={hmIn(v.durFromHm)} onChange={(e) => e.target.value && v.onDurFrom(hmOut(e.target.value, v.durFromHm))} aria-label="全体の始まり" style={timeIn} />
+            <span style={{ color: '#8a8a82', fontSize: 12, margin: '0 4px' }}>→</span>
+            <input type="time" value={hmIn(v.durToHm)} onChange={(e) => e.target.value && v.onDurTo(hmOut(e.target.value, v.durToHm))} aria-label="全体の終わり" style={timeIn} />
+            {v.durRangeSet && <button onClick={v.onDurReset} style={{ marginLeft: 6, border: 'none', background: 'none', padding: '2px 4px', fontSize: 11.5, fontWeight: 700, color: '#8a8a82', cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>もとにもどす</button>}
+          </div>
+        )}
         {v.hasOverallTime && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap', marginTop: 10 }}>
             <span style={{ fontSize: 12, color: '#55554e', marginRight: 4 }}>全体</span>
