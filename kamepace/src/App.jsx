@@ -1316,6 +1316,15 @@ export default class App extends React.Component {
     if (timeMode && this.state.startTime && !this.state.framePlan) patch.endTime = this.addHm(this.state.startTime, total);
     this.set(patch);
   };
+  /* コピー元の 体・心（コピー元の基準の時間あたり） */
+  srcFatText(c) { if (!c) return ''; const sg = c.recover ? '−' : '+'; return `体${sg}${c.srcB} 心${sg}${c.srcM}／${this.fmtMin(c.dm)}`; }
+  /* 目安: 数字で入れたときは基準の時間あたり、くらべたときは1時間あたり */
+  fatEstText(c) {
+    if (!c) return '';
+    const sg = c.recover ? '−' : '+';
+    if (c.manual) { const b = Math.round(c.body * c.dm / 60), m = Math.round(c.mind * c.dm / 60); return `${sg}${b + m}／${this.fmtMin(c.dm)}（体${b} 心${m}）`; }
+    return `${sg}${c.body + c.mind}/h（体${c.body} 心${c.mind}）`;
+  }
   /* 検索で見つからないとき: 「にているものをコピーして作る」と同じUI＋大カテゴリ選択で作る */
   newActSrcList() {
     // コピー元候補は「全カテゴリの行動」から選べる（他のカテゴリの似た行動も参照できる）。
@@ -1333,7 +1342,7 @@ export default class App extends React.Component {
     this.set({
       newActOpen: true, newActKwIndex: kwIndex, newActName: name,
       newActCatId: catId, newActGlyph: 'std',
-      newActSrcId: src ? src.id : null, newActBodyIdx: 2, newActMindIdx: 2,
+      newActSrcId: src ? src.id : null, newActBodyIdx: 2, newActMindIdx: 2, newActManual: null,
     });
   };
   closeNewAct = () => this.set({ newActOpen: false });
@@ -1355,8 +1364,17 @@ export default class App extends React.Component {
     let body = Math.round(sb * bm);
     let mind = Math.round(sm * mm);
     if (body + mind < 1) { if (sm >= sb) mind = 1; else body = 1; }
+    const dm = src.defMin || 30;
+    const srcB = Math.round(sb * dm / 60), srcM = Math.round(sm * dm / 60);
+    const man = this.state.newActManual;
+    if (man) {
+      // 数字で入れたとき: コピー元の基準の時間あたりの値 → 1時間あたりにする
+      const mb = Math.max(0, Math.round(Number(man.b) || 0)), mmv = Math.max(0, Math.round(Number(man.m) || 0));
+      body = mb * 60 / dm; mind = mmv * 60 / dm;
+      if (mb + mmv < 1) mind = 60 / dm;
+    }
     const recover = src.fh < 0;
-    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover };
+    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover, dm, srcB, srcM, manual: !!man };
   }
   createNewAct = () => {
     const cat = this.allCats().find(c => c.id === this.state.newActCatId);
@@ -2568,7 +2586,7 @@ export default class App extends React.Component {
   openActAdd = () => {
     // コピー元の初期選択は全カテゴリの先頭（空カテゴリでも選べる）
     const first = this.newActSrcList()[0];
-    this.set({ actAddOpen: true, actSrcId: first ? first.id : null, actName: '', actGlyph: 'std', actBodyIdx: 2, actMindIdx: 2 });
+    this.set({ actAddOpen: true, actSrcId: first ? first.id : null, actName: '', actGlyph: 'std', actBodyIdx: 2, actMindIdx: 2, actManual: null });
   };
   closeActAdd = () => this.set({ actAddOpen: false });
   pickActSrc = (id) => this.set({ actSrcId: id });
@@ -2585,8 +2603,17 @@ export default class App extends React.Component {
     let body = Math.round(sb * bm);
     let mind = Math.round(sm * mm);
     if (body + mind < 1) { if (sm >= sb) mind = 1; else body = 1; }
+    const dm = src.defMin || 30;
+    const srcB = Math.round(sb * dm / 60), srcM = Math.round(sm * dm / 60);
+    const man = this.state.actManual;
+    if (man) {
+      // 数字で入れたとき: コピー元の基準の時間あたりの値 → 1時間あたりにする
+      const mb = Math.max(0, Math.round(Number(man.b) || 0)), mmv = Math.max(0, Math.round(Number(man.m) || 0));
+      body = mb * 60 / dm; mind = mmv * 60 / dm;
+      if (mb + mmv < 1) mind = 60 / dm;
+    }
     const recover = src.fh < 0;
-    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover };
+    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover, dm, srcB, srcM, manual: !!man };
   }
   addAction = () => {
     const cat = this.allCats().find(c => c.id === this.state.catId);
@@ -5634,7 +5661,7 @@ export default class App extends React.Component {
     const actBodyOpts = cmpRow(st.actBodyIdx, (i) => this.set({ actBodyIdx: i }));
     const actMindOpts = cmpRow(st.actMindIdx, (i) => this.set({ actMindIdx: i }));
     const actStdGlyph = actCat ? (actCat.glyph || '⭐') : '⭐';
-    const actEstText = actCalc ? `${actCalc.recover ? '−' : '+'}${actCalc.body + actCalc.mind}/h（体${actCalc.body} 心${actCalc.mind}）` : '';
+    const actEstText = this.fatEstText(actCalc);
     /* ---- 検索で見つからない→新しくつくる（コピー式・比較スライダー） ---- */
     const newActCalc = st.newActOpen ? this.newActCalc() : null;
     const newActIsRecoverV = !!(newActCalc && newActCalc.recover);
@@ -6037,7 +6064,10 @@ export default class App extends React.Component {
       newActSrcName: newActCalc ? newActCalc.src.name : '',
       newActBodyOpts: newCmpRow(st.newActBodyIdx, (i) => this.set({ newActBodyIdx: i })),
       newActMindOpts: newCmpRow(st.newActMindIdx, (i) => this.set({ newActMindIdx: i })),
-      newActEstText: newActCalc ? `${newActCalc.recover ? '−' : '+'}${newActCalc.body + newActCalc.mind}/h（体${newActCalc.body} 心${newActCalc.mind}）` : '',
+      newActEstText: this.fatEstText(newActCalc),
+      newActSrcFat: this.srcFatText(newActCalc), newActManual: st.newActManual || null,
+      toggleNewActManual: () => this.set({ newActManual: st.newActManual ? null : { b: String(newActCalc ? newActCalc.srcB : 0), m: String(newActCalc ? newActCalc.srcM : 0) } }),
+      setNewActManual: (k, val) => this.set({ newActManual: { ...(st.newActManual || {}), [k]: val } }),
       // ホーム記録の長押しメニュー
       recMenuOpen: !!st.recMenu,
       recMenuTitle: st.recMenu ? st.recMenu.title : '',
@@ -6082,6 +6112,9 @@ export default class App extends React.Component {
       newCatGlyph: st.newCatGlyph || '⭐', pickCatGlyph: this.pickCatGlyph,
       openCatAdd: this.openCatAdd, closeCatAdd: this.closeCatAdd, onCatName: this.onCatName, addCat: this.addCat,
       actAddOpen: !!st.actAddOpen, actSrcChoices, actBodyOpts, actMindOpts, actEstText, actIsRecover,
+      actSrcFat: this.srcFatText(actCalc), actManual: st.actManual || null,
+      toggleActManual: () => this.set({ actManual: st.actManual ? null : { b: String(actCalc ? actCalc.srcB : 0), m: String(actCalc ? actCalc.srcM : 0) } }),
+      setActManual: (k, val) => this.set({ actManual: { ...(st.actManual || {}), [k]: val } }),
       actGlyph: st.actGlyph, actStdGlyph, pickActGlyph: this.pickActGlyph,
       actSrcName: actCalc ? actCalc.src.name : '', actName: st.actName || '',
       openActAdd: this.openActAdd, closeActAdd: this.closeActAdd, onActName: this.onActName, addAction: this.addAction,
