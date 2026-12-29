@@ -1771,23 +1771,21 @@ export default class App extends React.Component {
     const fromRun = this.state.confirmOrigin === 'run';
     // 2026-12-01: ほかの端末にも「終わった」を送る（送っていなかったので、ほかの端末で実行中のまま残っていた）
     if (fromRun) { try { localStorage.removeItem('kame_run'); } catch (e) { /* ignore */ } this.pushRun(null); }
-    // 実行中にもう降らせたぶんは二重に降らせない（プラスは上から降らせない・回復はそのぶん減らす）。
-    // 記録で時間を短くして回復が減ったら、降らせすぎて消したぶんを戻す
+    // 2026-12-29: 実行中に降らせたぶんは一回リセットして、記録したぶんを新しく降らせる（アプリ版と同じ）。
+    // 回復でぶつけて消したぶん（negHit）は山にもどし、まだ落ちている途中の実行中の回復は消す
     let runRestore = 0;
     const rd = fromRun ? this.state.run : null;
     if (rd && rd.drip) {
-      const vals = Object.values(rd.drip);
-      let p0 = vals.reduce((a, v) => a + (v > 0 ? v : 0), 0);
-      const n0 = vals.reduce((a, v) => a + (v < 0 ? -v : 0), 0);
-      newEntries.forEach(e => { if (!e.planned && e.delta > 0 && p0 > 0) { const k = Math.min(e.delta, p0); e._newSkip = k; p0 -= k; } });
-      const negTotal = negGlyphs.length;
-      negGlyphs.splice(0, Math.min(n0, negTotal));
-      if (n0 > negTotal) runRestore = Math.min(rd.negHit || 0, n0 - negTotal);
-      // まだ降っていない・落ちている途中の回復は、記録した回復としてそのまま消せるようにする（記録の印 nk に付けかえ）
-      const nk0 = (newEntries.find(e => e.nk) || {}).nk || null;
-      this._pendingNeg = (this._pendingNeg || []).map(x => (x && typeof x === 'object' && x.run === rd.startAt ? { g: x.g, nk: nk0 } : x));
-      (this.negBodies || []).forEach(n => { if (n.run === rd.startAt) { n.run = null; n.nk = nk0; } });
-      if (nk0) collected = collected.map(c => { if (c.run !== rd.startAt) return c; const { run, ...rest } = c; return { ...rest, nk: nk0 }; }); // eslint-disable-line no-unused-vars
+      runRestore = rd.negHit || 0;
+      this._pendingNeg = (this._pendingNeg || []).filter(x => !(x && typeof x === 'object' && x.run === rd.startAt));
+      (this.negBodies || []).forEach(n => {
+        if (n.run !== rd.startAt || n.consumed) return;
+        n.consumed = true;
+        try { if (this.engine) Matter.World.remove(this.engine.world, n.body); } catch (e) { /* noop */ }
+        if (n.el) n.el.remove();
+      });
+      this.negBodies = (this.negBodies || []).filter(n => !n.consumed);
+      collected = collected.filter(c => c.run !== rd.startAt);
     }
     if (!isEdit && isToday && earnCoin(recDate, 'day')) this.coinToast(); // その日最初の手作業の記録でコイン1まい（時間帯は関係なし。アプリ版と同じ）
     this.setState({
