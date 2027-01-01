@@ -2967,9 +2967,10 @@ export default class App extends React.Component {
     return { work: p.work || saved.work || 25, rest: p.rest || saved.rest || 5, long: p.long || saved.long || 15, every: p.every || saved.every || 4 };
   }
   pomoMs(r, now) { const at = (r.pomo && r.pomo.at) || 0; return r.segs.reduce((a, x) => a + Math.max(0, (x.b == null ? now : x.b) - Math.max(x.a, at)), 0); }
-  // phase に合う行を、いまの行の次から順にさがす（なければ -1）
+  // phase に合う行: 前の作業（休憩）で選んでいた行動 → さっきまで実行していた行動 → いまの行の次から順（なければ -1）
   pomoRow(r, phase) {
-    const n = r.items.length;
+    const n = r.items.length, pick = ((r.pomo || {}).pick || {})[phase];
+    for (const uid of [pick, ...r.segs.map(s => s.uid).reverse()]) { const i = r.items.findIndex(x => x.uid === uid); if (i >= 0 && this.pomoKind(r.items[i]) === phase) return i; }
     for (let k = 0; k < n; k++) { const i = (r.cur + k) % n; if (this.pomoKind(r.items[i]) === phase) return i; }
     return -1;
   }
@@ -3001,6 +3002,7 @@ export default class App extends React.Component {
     const r = this.state.run; if (!r || !r.pomo || !r.pomo.on) return;
     const now = Date.now(), phase = r.pomo.phase === 'work' ? 'rest' : 'work';
     const p = { ...r.pomo, phase, at: now, n: (r.pomo.n || 1) + (phase === 'work' ? 1 : 0) };
+    if (this.pomoKind(r.items[r.cur]) === r.pomo.phase) p.pick = { ...(r.pomo.pick || {}), [r.pomo.phase]: r.items[r.cur].uid }; // いま選んでいる行動を覚えて、次に戻ってきたときに選ぶ
     const i = this.pomoRow(r, phase);
     if (i >= 0) { this.setRun({ ...this.runSwitched(r, i, now), pomo: p }); return; }
     this.setRun({ ...r, segs: this.runClose(r, now), pomo: p });
