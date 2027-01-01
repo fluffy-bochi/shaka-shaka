@@ -1,5 +1,6 @@
 import React from 'react';
 import PredictBar from './PredictBar';
+import { RunNowRow } from './Run';
 import { shakaBlob, canShareFile, shareFile, downloadBlob } from '../shakaShot';
 
 const mono = { fontFamily: "'Space Mono',monospace" };
@@ -39,9 +40,10 @@ export default function Shaka({ v }) {
         <div data-shot="clock" style={{ fontFamily: "'Archivo',sans-serif", fontWeight: 800, fontSize: 68, lineHeight: 1.02, letterSpacing: '.01em', color: v.pileHigh ? '#fff' : '#1b1b18', textShadow: v.pileHigh ? '0 2px 10px rgba(27,27,24,.35)' : 'none', transition: 'color .3s' }}>{v.clockHm}</div>
       </div>
       {/* 予測バー中: その時間の行動（やっていた/やっている/やる予定） */}
-      {v.predictActs && v.predictActs.length > 0 && (
+      {(v.runOnShaka || (v.predictActs && v.predictActs.length > 0)) && (
         <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, padding: '8px 26px 0', pointerEvents: 'none' }}>
-          {v.predictActs.slice(0, 4).map((a, i) => (
+          {v.runOnShaka && <RunNowRow v={v} />}
+          {(v.predictActs || []).slice(0, 4).map((a, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 7, maxWidth: '100%', fontSize: 12.5, fontWeight: 700, color: '#1b1b18', textShadow: '0 0 6px rgba(247,244,236,.95), 0 0 2px rgba(247,244,236,.95)' }}>
               {a.plan && <span style={{ minWidth: 0, maxWidth: '38%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '0 1 auto' }}>{a.plan} -</span>}
               <span style={{ fontSize: 14, flex: '0 0 auto' }}>{a.glyph}</span>
@@ -49,7 +51,7 @@ export default function Shaka({ v }) {
               <span style={{ fontFamily: "'Space Mono',monospace", fontSize: 10, color: '#8a8a82', flex: '0 0 auto' }}>{a.from}–{a.to}</span>
             </div>
           ))}
-          {v.predictActs.length > 4 && <div style={{ fontSize: 11, fontWeight: 700, color: '#55554e' }}>ほか{v.predictActs.length - 4}件</div>}
+          {v.predictActs && v.predictActs.length > 4 && <div style={{ fontSize: 11, fontWeight: 700, color: '#55554e' }}>ほか{v.predictActs.length - 4}件</div>}
         </div>
       )}
       <div style={{ flex: 1 }} />

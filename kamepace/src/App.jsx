@@ -2918,7 +2918,7 @@ export default class App extends React.Component {
     const cartD = cart.map(({ ranges, ...c }) => c); // eslint-disable-line no-unused-vars
     this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cartD, searchTotalMin: total, searchFracs: cartD.map(c => c.defMin / total), confirmMode: 'duration', startTime: hmOf(Math.min(start, end - 60000)), endTime: hmOf(end), anchorEnd: hmOf(end), cart: {}, confirmOrigin: 'run', framePlan: null, recordDate: null });
   };
-  goRun = () => { if (this.state.run) this.set({ screen: 'run', runAdd: false }); };
+  goRun = () => { if (!this.state.run) return; this._runFrom = this.state.screen === 'shaka' ? 'shaka' : 'home'; this.set({ screen: 'run', runAdd: false }); }; // _runFrom: 「小さくする」でもどる画面
   /* 実行中のタスクのタブ: チェックしたタスクは、いま実行中の行動の記録にまとめる（タスクの行動として別に記録しない＝がんばりを二重にしない）。
      もう一度押すと取り消し。記録すると、その行動の記録にタスク名（コメント）と taskIds が付く */
   runTaskToggle = (srcId) => {
@@ -3066,6 +3066,14 @@ export default class App extends React.Component {
   /* 実行画面のリストの「＋」: 行動選択画面へ（「リスト＋」で実行中のリストに足す） */
   goRunAdd = () => { this._pickMem = { ...(this._pickMem || {}), page: 1 }; this.set({ screen: 'record', runAdd: true, searchStep: null, catId: null }); }; // リストのカードを開いた状態で
   /* 実行画面に出す値 */
+  /* シャカの時計の下に出す、実行中の行動の名前（出さないときは null） */
+  _runNow(st) {
+    const r = st.run; if (!r || !this.isShakaView(st) || st.dayOffset !== 0 || st.wakeFlow || st.bedFlow) return null;
+    const cur = (r.items || [])[r.cur] || (r.items || [])[0], first = cur && (r.segs || []).find(s => s.uid === cur.uid);
+    if (!first) return null;
+    if (st.predictOpen && st.predictT && (st.predictT < first.a || st.predictT > Date.now() + 60000)) return null;
+    return cur.name;
+  }
   runVals() {
     const st = this.state, r = st.run, now = Date.now();
     const cur = r.items[r.cur] || r.items[0];
@@ -6090,7 +6098,7 @@ export default class App extends React.Component {
       startListRun: () => { const pl = st.pickList; if (pl.items.length) this.startRun(pl.items, (pl.name || '').trim(), true); },
       run: st.run ? (() => { try { return this.runVals(); } catch (e) { console.warn('[kamepace] run', e); return null; } })() : null, isPickScreen: st.screen === 'record' && !st.searchStep && !st.catId, isRun: st.screen === 'run' && !!st.run, goRun: this.goRun, runToggle: this.runToggle, runLap: this.runLap, runSelect: this.runSelect, runMove: this.runMove, runRemove: this.runRemove, runFinish: this.runFinish, runDiscard: this.runDiscard, runRename: this.runRename, setRunAlarm: this.setRunAlarm,
       runAlarm: st.runAlarm, closeRunAlarm: this.closeRunAlarm, runAlarmNext: this.runAlarmNext, setPomo: this.setPomo, pomoNext: this.pomoNext,
-      exitRun: () => this.set({ screen: 'record', runAdd: false }), minimizeRun: () => this.set({ screen: 'home', runAdd: false }), goRunAdd: this.goRunAdd, runAdd: !!st.runAdd && !!st.run,
+      exitRun: () => this.set({ screen: 'record', runAdd: false }), minimizeRun: () => { const back = this._runFrom || 'home'; this._runFrom = null; if (back === 'shaka') { this.set({ runAdd: false }); this.goShaka(); } else this.set({ screen: 'home', runAdd: false }); }, goRunAdd: this.goRunAdd, runAdd: !!st.runAdd && !!st.run,
       pickCats, pickCatId: st.catId,
       // 行動の編集で選べるカテゴリ（まとめて入力・体調は除く。非表示のカテゴリは名前のあとに印）
       pickCatChoices: this.allCats().filter(c => !PICK_REMOVED_CATS.includes(c.id)).map(c => ({ id: c.id, name: c.name, hidden: (st.hiddenCats || []).includes(c.id) })), pickShowHidden: !!st.pickShowHidden, togglePickHidden: () => this.set({ pickShowHidden: !st.pickShowHidden }), pickMem: (this._pickMem = this._pickMem || {}), openCatAdd: this.openCatAdd,
@@ -6225,13 +6233,17 @@ export default class App extends React.Component {
       shakaDate: st.dayOffset === 0 ? formatDateShort(todayStr()) : formatDateShort(viewDateStr),
       clockHm: st.clockHm || this.tsToHm(Date.now()), // 大きい時計は常に現在時刻
       // 時計の下に、いまやっている行動を出す（予測バーを開いている間は、スライダーの時刻にやっていた/やっている/やる予定の行動）
+      // 実行中の行動も時計の下に出す（今日だけ。起床／就寝の記録の途中では出さない。予測バーを開いているあいだは、スライダーが始めてから いままでのときだけ）
+      runOnShaka: this._runNow(st) != null,
       predictActs: (this.isShakaView(st) && (st.dayOffset === 0 || st.predictOpen)) ? (() => {
         const T = st.predictOpen ? (st.predictT || Date.now()) : Date.now(); // 予測を開いていなければ「いま」
         // 表示は「予定名 - 絵文字 行動名 開始–終了」。Googleカレンダーなどの予定（枠）に行動を入れたときは、
         // 予定名を頭に付けて1行にまとめ、行動が入った枠そのもの（行動待ちの空枠）は重複するので出さない。
         const all = this._timedToday(viewDateStr);
         const planHasActs = new Set(all.filter(x => x.e.plan && x.e.plan !== x.e.title && !x.e.needsSetup).map(x => x.e.plan));
+        const rn = this._runNow(st); // 同じ名前の予定は、実行中のほうだけ出す
         return all.filter(x => x.a <= T && T < x.b)
+          .filter(x => !rn || normTitle(x.e.title) !== normTitle(rn))
           .filter(x => !(x.e.needsSetup && !x.e.delta && planHasActs.has(x.e.plan)))
           .map(x => ({ plan: (x.e.plan && x.e.plan !== x.e.title) ? x.e.plan : '', glyph: x.e.needsSetup && !x.e.delta ? '📅' : entryGlyph(x.e), title: x.e.title, from: x.e.from, to: x.e.to }));
       })() : [],

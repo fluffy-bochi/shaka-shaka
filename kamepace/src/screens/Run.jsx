@@ -396,6 +396,25 @@ export default function Run({ v }) {
   );
 }
 
+/* シャカの時計の下: 実行中の行動・何時から・いま何分。押すと実行中の画面へ（アプリ版 RunNowRow と同じ） */
+export function RunNowRow({ v }) {
+  const r = v.run;
+  const [, tick] = React.useState(0);
+  React.useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  if (!r || !r.cur.startAt) return null;
+  const m = Math.floor(msOf(r.cur.segs, Date.now()) / 60000), h = Math.floor(m / 60);
+  const el = m < 60 ? m + '分' : h + '時間' + (m % 60 ? (m % 60) + '分' : '');
+  return (
+    <button onClick={v.goRun} aria-label="実行中の画面へ" style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 7, maxWidth: '100%', padding: '9px 14px', margin: '-8px 0 -5px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 700, color: INK, textShadow: '0 0 6px rgba(247,244,236,.95), 0 0 2px rgba(247,244,236,.95)', WebkitTapHighlightColor: 'transparent' }}>
+      <span style={{ flex: '0 0 auto', display: 'flex' }}><Emo e={r.cur.glyph} size={18} /></span>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.cur.name}</span>
+      <span style={{ ...mono, fontSize: 10, fontWeight: 400, color: MUTED, flex: '0 0 auto' }}>{hm(r.cur.startAt)}から</span>
+      <span style={{ fontWeight: 900, flex: '0 0 auto' }}>{el}{r.running ? '' : '・停止中'}</span>
+      <span style={{ ...ms(16, MUTED), flex: '0 0 auto', marginLeft: -4 }}>chevron_right</span>
+    </button>
+  );
+}
+
 /* ホーム・行動選択画面の下に出す「実施中」のバー（実行画面のリストの行と同じ形）。押すと実行画面へ、右の⏸/▶で止める・再開 */
 export function MiniRun({ v }) {
   const r = v.run;
