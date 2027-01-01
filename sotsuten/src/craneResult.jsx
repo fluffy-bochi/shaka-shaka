@@ -16,7 +16,7 @@ const PLACE = ['＠札幌市立大学デザイン学部', '卒業・修了展202
 export const resultText = (n) => (n >= 3 ? 'いっぱいとれたね！' : n === 2 ? 'ふたつもとれたね！' : n === 1 ? 'ひとつとれたね！' : 'つぎはとれるといいね');
 
 const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
-const fonts = () => Promise.all(["900 36px 'Zen Kaku Gothic New'", "400 20px 'Zen Kaku Gothic New'", "400 30px 'Space Mono'"].map((f) => document.fonts.load(f, 'いっぱいとれたねふひつぎはるといね！月日記念写真0:' + PLACE.join('')).catch(() => {})));
+const fonts = () => Promise.all(["900 36px 'Zen Kaku Gothic New'", "400 20px 'Zen Kaku Gothic New'", "700 14px 'Zen Kaku Gothic New'", "400 30px 'Space Mono'"].map((f) => document.fonts.load(f, 'いっぱいとれたねふひつぎはるといね！月日記念写真0:ほどふぉー' + PLACE.join('')).catch(() => {})));
 
 /* 取ったものの絵（透過）。絵文字はニットの写真・服は3Dをその場で写す */
 const thumbs = {};
@@ -48,10 +48,10 @@ function slot(g, x, y, s, img, empty) {
   g.lineWidth = empty ? 1.5 : 2; g.strokeStyle = empty ? 'rgba(47,123,255,.55)' : INK; g.setLineDash(empty ? [7, 7] : []); g.stroke(); g.setLineDash([]);
   if (img) g.drawImage(img, x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84);
 }
-/* photo: 記念写真（後ろをぬって、取ったものを全部入れて、QR のかわりに看板を入れる） */
+/* photo: 記念写真（後ろをぬって、取ったものを全部入れて、右下はほどふぉのサイトの QR） */
 export async function drawCard(cv, { ids, time, photo = false, place = false, k = 2 }) {
   const n = ids.length;
-  const [dog, sign, pics] = await Promise.all([loadImg(`/crane/dog_${Math.min(3, n)}.webp`), photo ? loadImg('/crane/sign.png') : null, photo ? Promise.all(ids.map(thumb)) : [], fonts()]);
+  const [dog, site, pics] = await Promise.all([loadImg(`/crane/dog_${Math.min(3, n)}.webp`), photo ? loadImg('/crane/qr_site.png') : null, photo ? Promise.all(ids.map(thumb)) : [], fonts()]);
   cv.width = W * k; cv.height = H * k;
   const g = cv.getContext('2d'); g.scale(k, k); g.textBaseline = 'alphabetic';
   if (photo) { g.fillStyle = LIME; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(27,27,24,.1)'; for (let y = 10; y < H; y += 20) for (let x = 10; x < W; x += 20) g.fillRect(x, y, 2.5, 2.5); }
@@ -81,7 +81,8 @@ export async function drawCard(cv, { ids, time, photo = false, place = false, k 
   if (place) { g.textAlign = 'left'; g.fillStyle = INK; g.font = "400 20px 'Zen Kaku Gothic New', sans-serif"; PLACE.forEach((s, i) => g.fillText(s, ROW.x, CY + CH - 119 + i * 27)); }
   g.textAlign = 'left'; g.fillStyle = INK; g.font = "400 30px 'Space Mono','Zen Kaku Gothic New', monospace"; const dt = `${time.getMonth() + 1}月${time.getDate()}日`, hm = `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`;
   g.fillText(dt, ROW.x, CY + CH - 50); g.fillText(hm, ROW.x + g.measureText(dt).width + 22, CY + CH - 50);
-  if (photo && sign) { const sw = 210, sh = sw * sign.height / sign.width; rr(g, CX + CW - 44 - sw - 20, CY + CH - 84, sw + 28, 50, 25); g.fillStyle = LIME; g.fill(); g.drawImage(sign, CX + CW - 44 - sw - 6, CY + CH - 59 - sh / 2, sw, sh); }
+  // 右下: ほどふぉのサイトのQR（public/crane/qr_site.png・tools/qr-site.mjs で作る）
+  if (photo && site) { g.fillStyle = '#fff'; g.fillRect(QR.x - 7, QR.y - 7, QR.s + 14, QR.s + 14); g.imageSmoothingEnabled = false; g.drawImage(site, QR.x, QR.y, QR.s, QR.s); g.imageSmoothingEnabled = true; g.fillStyle = INK; g.textAlign = 'center'; g.font = "700 14px 'Zen Kaku Gothic New', sans-serif"; g.fillText('ほどほどふぉーと', QR.x + QR.s / 2, QR.y + QR.s + 22); }
 }
 
 /* QR の中身: ?card=日時.取ったもの.取ったもの…（服は名前・絵文字は文字の番号） */
