@@ -3046,15 +3046,24 @@ export default class App extends React.Component {
     const h = hits[0];
     this.set({ runAlarm: { kind: h[1], title: h[2], msg: h[3], next: (h[1] === 'cur' && r.cur < r.items.length - 1) || h[1] === 'pomo', nextLabel: h[1] === 'pomo' ? (po.phase === 'work' ? '休憩へ' : '作業へ') : '' } });
     try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) { /* ignore */ }
-    this.beep();
+    this.beep(po ? po.phase === 'rest' : !!cur && this.pomoKind(cur) === 'rest');
   }
   closeRunAlarm = () => this.set({ runAlarm: null });
   runAlarmNext = () => { const r = this.state.run, k = this.state.runAlarm && this.state.runAlarm.kind; this.set({ runAlarm: null }); if (k === 'pomo') { this.pomoNext(); return; } if (r) this.runSelect(r.cur + 1); };
   // 音: ユーザー操作（START・▶）のときに AudioContext を作っておき、鳴らすときに使う（iOSは操作中にしか音を出せない）
-  unlockBeep() { try { if (!this._beepCtx) { const C = window.AudioContext || window.webkitAudioContext; if (C) this._beepCtx = new C(); } if (this._beepCtx && this._beepCtx.state === 'suspended') this._beepCtx.resume(); } catch (e) { /* ignore */ } }
-  beep() {
+  unlockBeep() { try { if (!this._beepCtx) { const C = window.AudioContext || window.webkitAudioContext; if (C) this._beepCtx = new C(); } if (this._beepCtx && this._beepCtx.state === 'suspended') this._beepCtx.resume(); this.loadEndSounds(); } catch (e) { /* ignore */ } }
+  // 終わりの音（アプリ版と同じ・効果音ラボの「ゲージ回復3」「成功音」）: 回復の行動（ポモドーロの休憩）の終わりは recover、それ以外は success
+  loadEndSounds() {
+    const c = this._beepCtx; if (!c || this._endBuf) return;
+    this._endBuf = {};
+    ['recover', 'success'].forEach(k => fetch('/sound/end_' + k + '.mp3').then(r => r.arrayBuffer()).then(ab => new Promise((ok, ng) => c.decodeAudioData(ab, ok, ng))).then(b => { this._endBuf[k] = b; }).catch(() => {}));
+  }
+  beep(rest) {
     const c = this._beepCtx; if (!c) return;
     try {
+      const b = (this._endBuf || {})[rest ? 'recover' : 'success'];
+      if (b) { const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(); return; }
+      // 読みこめていないときは、前からの「ピピピ」
       [0, 0.35, 0.7].forEach(t0 => {
         const o = c.createOscillator(), g = c.createGain();
         o.type = 'sine'; o.frequency.value = 880; o.connect(g); g.connect(c.destination);
