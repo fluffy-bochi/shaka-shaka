@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>クレーンゲームの壁のチラシ</title>
+<!-- クレーンゲームの奥の壁にはるチラシ。景品は本物の3D（src/plush.js）・いぬは服を着せた本物の3D（src/dog3d.js）。
+     作り直し: npm run flyers （public/crane/ と、アプリ版の同じ場所に書き出す）。季節が変わったら、ここの言葉と絵文字・服をかえる -->
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@700;900&display=swap" rel="stylesheet">
+<style>
+body { margin: 0; background: #888; font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 900; color: #1b1b18; }
+.f { position: absolute; top: 0; width: 420px; height: 560px; overflow: hidden; }
+.f canvas { display: block; }
+#a { left: 0; background: #c8382c; }
+#b { left: 440px; background: #bfe0ea; }
+.pat { position: absolute; inset: 0; }
+#a .title { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #fff8e8; line-height: 1.06; }
+#a .title b { display: block; font-size: 70px; letter-spacing: -1px; }
+#a .title i { display: block; font-style: normal; font-size: 32px; letter-spacing: 2px; margin-bottom: 4px; }
+#a .grid { position: absolute; left: 14px; top: 218px; width: 392px; height: 262px; }
+#a .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; background: #fff8e8; color: #c8382c; display: flex; align-items: center; justify-content: center; font-size: 32px; }
+#b .title { position: absolute; left: 24px; top: 20px; line-height: 1.02; }
+#b .title i { display: block; font-style: normal; font-size: 32px; letter-spacing: 2px; }
+#b .title b { display: block; font-size: 88px; letter-spacing: -2px; }
+#b .snow { position: absolute; left: -60px; right: -60px; bottom: -70px; height: 200px; border-radius: 50%; background: #fff; }
+#b .dog { position: absolute; left: 62px; top: 140px; width: 296px; height: 356px; }
+#b .foot { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 25px; }
+</style></head><body>
+<div class="f" id="a"><canvas class="pat" width="420" height="560"></canvas>
+  <div class="title"><i>冬の景品</i><b>ニットの<br>絵文字</b></div><div class="grid"></div><div class="foot">1回 1コイン</div></div>
+<div class="f" id="b"><canvas class="pat" width="420" height="560"></canvas>
+  <div class="title"><i>冬の景品</i><b>いぬの服</b></div><div class="snow"></div><div class="dog"></div><div class="foot">コート・ニット・ぼうし ほか</div></div>
+<script type="module">
+const EMOJI = ['😆', '☕', '🎮', '🍙', '🎨', '⚽'], WEAR = ['coat', 'knit', 'hat', 'boots', 'pants'];
+const d = new Date(), today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+localStorage.setItem('kame_sotsuten_items', JSON.stringify({ fluffy: [], got: [], wear: WEAR, outfit: { date: today, ids: WEAR } }));
+const THREE = await import('/node_modules/three/build/three.module.js');
+const { makePrize, EMOJI_PRIZES } = await import('/src/plush.js');
+const { mountDog } = await import('/src/dog3d.js');
+// 赤いチラシの地: 編み目
+{ const g = document.querySelector('#a .pat').getContext('2d'); g.strokeStyle = 'rgba(255,255,255,.09)'; g.lineWidth = 6; g.lineCap = 'round';
+  for (let y = -10; y < 570; y += 15) for (let x = 0; x < 420; x += 20) { g.beginPath(); g.moveTo(x + 3, y); g.lineTo(x + 10, y + 11); g.lineTo(x + 17, y); g.stroke(); } }
+// 青いチラシの雪
+{ const g = document.querySelector('#b .pat').getContext('2d'); let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; g.fillStyle = '#fff';
+  for (let i = 0; i < 46; i++) { g.beginPath(); g.arc(r() * 420, 120 + r() * 400, 2.5 + r() * 5, 0, 7); g.fill(); } }
+const el = document.querySelector('#a .grid'), w = el.clientWidth, h = el.clientHeight;
+const re = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); re.setPixelRatio(2); re.setSize(w, h); el.appendChild(re.domElement);
+const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0xe0d4c0, 1.5)); const l = new THREE.DirectionalLight(0xffffff, 1.9); l.position.set(2, 4, 6); sc.add(l);
+const cam = new THREE.OrthographicCamera(-w / h * 1.5, w / h * 1.5, 1.5, -1.5, 0.1, 50); cam.position.z = 10;
+const list = EMOJI.filter((e) => EMOJI_PRIZES.includes(e)); window.__used = list; window.__all = EMOJI_PRIZES;
+list.slice(0, 6).forEach((e, i) => { const m = makePrize(THREE, 'e:' + e); m.position.set((i % 3 - 1) * 1.3, i < 3 ? 0.74 : -0.72, 0); m.rotation.set(0.05, [0.3, -0.15, -0.35, 0.25, 0.1, -0.3][i], [0.1, -0.06, 0.08, -0.1, 0.05, -0.08][i]); m.scale.setScalar(0.98); sc.add(m); });
+const loop = () => { re.render(sc, cam); requestAnimationFrame(loop); }; loop();
+mountDog(document.querySelector('#b .dog'), { base: 'idle' }).turn(-0.18);
+await document.fonts.ready; window.__ready = true;
+</script></body></html>

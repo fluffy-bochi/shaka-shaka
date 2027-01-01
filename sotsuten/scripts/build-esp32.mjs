@@ -3,7 +3,7 @@
      例: npm run build:esp32 -- ~/Documents/4th/卒業研究/展示/工作/esp32_sotsuten/data
    やること:
      1. vite build --mode esp32（Firebase なし・Google フォントの代わりに /fonts/fonts.css・Fluent 絵文字は /f/*.webp）
-     2. Fluent 絵文字（src/fluent.jsx に載っているもの全部）を CDN から取って WebP（画質80）にし、fluent.pack にまとめる（目次 fluent.idx）
+     2. Fluent 絵文字（src/fluent.jsx に載っているもの全部）を CDN から取って WebP（画質68）にし、fluent.pack にまとめる（目次 fluent.idx）
      3. アイコン（Material Symbols）と英数字のフォントを Google Fonts から必要なぶんだけ取る → /fonts/
      4. 文字のファイル（html/js/css/svg/glb）は gzip にして .gz だけ置く（ESP32 のスケッチが Content-Encoding: gzip で返す）
    2・3 はビルドする Mac にインターネットが要る（取ったものは .esp32-cache/ にためるので、2回目からは要らない） */
@@ -62,7 +62,7 @@ const parts = [], idx = [];
 let n = 0, off = 0;
 for (const p of paths) {
   const name = fluentFile(p);
-  const b = await cached('f/' + name + '.webp', async () => sharp(await get(FLUENT_BASE + encodeURI(p))).webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer());
+  const b = await cached('f68/' + name + '.webp', async () => sharp(await get(FLUENT_BASE + encodeURI(p))).webp({ quality: 68, alphaQuality: 75, effort: 6 }).toBuffer());
   if (idx.some(l => l.startsWith(name + ' '))) continue;
   parts.push(b); idx.push(`${name} ${off} ${b.length}`); off += b.length;
   if (++n % 40 === 0) console.log(`絵文字 ${n}/${paths.length}`);
@@ -70,6 +70,12 @@ for (const p of paths) {
 fs.writeFileSync(path.join(TMP, 'fluent.pack'), Buffer.concat(parts));
 fs.writeFileSync(path.join(TMP, 'fluent.idx'), idx.join('\n') + '\n');
 console.log(`絵文字 ${idx.length} 枚 ${(off / 1048576).toFixed(2)}MB`);
+
+// 2b. クレーンゲームのチラシ・結果のいぬは、ESP32 の容量に合わせて少し小さくする
+for (const f of fs.readdirSync(path.join(TMP, 'crane')).filter((x) => x.endsWith('.webp'))) {
+  const p = path.join(TMP, 'crane', f), b = await sharp(fs.readFileSync(p)).resize({ width: 440 }).webp({ quality: 70, alphaQuality: 75, effort: 6 }).toBuffer();
+  fs.writeFileSync(p, b);
+}
 
 // 3. フォント
 const fontCss = [];

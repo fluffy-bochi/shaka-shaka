@@ -1,4 +1,5 @@
 import React from 'react';
+import CraneResult from '../craneResult';
 import { makePrize, pickPrize, prizeName, isEmojiPrize, prizeGlyph } from '../plush';
 import { addFluffy, addWear, markGot, gotList, coins as coinCount, spendCoin, subscribeItems } from '../items';
 import Zukan from './Zukan';
@@ -8,8 +9,8 @@ import Zukan from './Zukan';
    取り出し口（左手前）に落ちたら GET。服は「いぬに着せる？」をきく。いちど取ったものは もう出てこない。 */
 const N_PRIZE = 8;
 const HW = 4, HD = 2.4; // 台の中の 半分の幅・半分の奥行き。高さ（天井）は画面の縦横で決まる（手前の床が画面の下・天井が画面の上にくっつく）
-const FRONT = HD + 0.3, FW = HW + 0.3; // 手前のわくの面（z）と、わくの外の半分の幅
-const CAM_D = 13; // カメラから手前の面まで
+const FRONT = HD + 0.12, FW = HW; // 手前の板（緑）の面（z）と、その半分の幅。画面の左右のはし＝横のかべの手前のはし
+const CAM_D = 10.8; // カメラから手前の面まで（奥のかべが、手前の約 68% の大きさに見える）
 const R = 0.62; // 景品（犬）の当たりの球の半径
 const CH = { x0: -HW, x1: -2.3, z0: 0.5, z1: HD, wall: 1.1 }; // 取り出し口（左手前）としきりの高さ
 const HOME = { x: (CH.x0 + CH.x1) / 2 + 0.1, z: (CH.z0 + CH.z1) / 2 };
@@ -25,6 +26,8 @@ export default function Crane({ onBack, onRecord }) {
   const stickRef = React.useRef({ x: 0, y: 0 });
   const dropRef = React.useRef(null);
   const [zukan, setZukan] = React.useState(false);
+  const [low, setLow] = React.useState(window.innerHeight < 560); // 背の低い画面（フリップの外側）: 看板なし・ボタン小さめ
+  React.useEffect(() => { const f = () => setLow(window.innerHeight < 560); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   const wrapRef = React.useRef(null);
   const [win, setWin] = React.useState(0);
   const [got, setGot] = React.useState(''); // GET した景品
@@ -43,6 +46,13 @@ export default function Crane({ onBack, onRecord }) {
     if (gotRef.current && !isEmojiPrize(gotRef.current) && wear) addWear(gotRef.current);
     getRef.current = false; setGetOn(false); setMsg((m) => (m === 'GET!' ? '' : m));
   };
+  // 結果の画面: 1回でも遊んだら、コインを使い終わったとき・戻るをおしたときに出す
+  const played = React.useRef(0), gotIds = React.useRef([]);
+  const [result, setResult] = React.useState(null), resultRef = React.useRef(false); resultRef.current = !!result;
+  const showResult = () => { resultRef.current = true; setMsg(''); setSec(null); setResult([...gotIds.current]); };
+  const leave = () => { if (played.current && !resultRef.current) showResult(); else if (onBack) onBack(); };
+  const leaveRef = React.useRef(leave); leaveRef.current = leave;
+  const showRef = React.useRef(showResult); showRef.current = showResult;
   const closeRef = React.useRef(closeGet); closeRef.current = closeGet;
 
   React.useEffect(() => {
@@ -62,7 +72,8 @@ export default function Crane({ onBack, onRecord }) {
     };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
     // GET の画面では 戻る＝着せない（ゲーム画面からは戻らない）
-    const onEsc = (e) => { if (getRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); closeRef.current(false); } };
+    const onEsc = (e) => { if (getRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); closeRef.current(false); }
+      else if (played.current && !resultRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); leaveRef.current(); } };
     window.addEventListener('keydown', onEsc, true);
 
     import('three').then((THREE) => {
@@ -70,7 +81,7 @@ export default function Crane({ onBack, onRecord }) {
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.setClearColor(INK, 1); // 台のまわり（画面のあまり）も台の黒にして、画面いっぱいが台に見えるように
+      renderer.setClearColor(0xffffff, 1);
       const canvas = renderer.domElement; canvas.style.display = 'block';
       wrap.appendChild(canvas);
       const scene = new THREE.Scene();
@@ -93,18 +104,20 @@ export default function Crane({ onBack, onRecord }) {
         b.receiveShadow = shadow; scene.add(b); return b;
       };
       // 床（取り出し口のところはあける）
-      const floorM = mat(0xf2ead2); // 明るすぎると影がとぶ
+      const floorM = mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.1 }); // 白。影が見えるくらいに
       box(HW - CH.x1, 0.2, HD * 2, floorM, (CH.x1 + HW) / 2, -0.1, 0);
       box(CH.x1 - CH.x0, 0.2, CH.z0 + HD, floorM, (CH.x0 + CH.x1) / 2, -0.1, (CH.z0 - HD) / 2);
-      // 奥のかべ: ライムの水玉
-      const tc = document.createElement('canvas'); tc.width = tc.height = 128;
-      const g2 = tc.getContext('2d'); g2.fillStyle = '#fffdf3'; g2.fillRect(0, 0, 128, 128); g2.fillStyle = 'rgba(196,240,0,.45)';
-      [[32, 32], [96, 96]].forEach(([x, y]) => { g2.beginPath(); g2.arc(x, y, 13, 0, Math.PI * 2); g2.fill(); });
-      const tex = new THREE.CanvasTexture(tc); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(7, 5); tex.colorSpace = THREE.SRGBColorSpace;
-      const sideM = mat(0xf1ecd9, { emissive: 0xf1ecd9, emissiveIntensity: 0.35 }), wallM = mat(0xffffff, { map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.4 }); // かべは真上の光が当たらないので少し自分で光らせる
+      // 奥のかべ＝灰色（景品のチラシをはる）・横のかべ＝白。かべは真上の光が当たらないので少し自分で光らせる
+      const wallM = new THREE.MeshBasicMaterial({ color: 0xd9d9d9 }), sideM = new THREE.MeshBasicMaterial({ color: 0xf7f7f2 });
+      // チラシ（public/crane/・tools/flyers.html で作る）。季節の景品が変わったら絵をかえる
+      const flyerM = ['a', 'b'].map((n) => {
+        const t = new THREE.TextureLoader().load(`/crane/flyer_${n}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+        return new THREE.MeshBasicMaterial({ map: t });
+      });
+      const flyShadeM = new THREE.MeshBasicMaterial({ color: 0x1b1b18, transparent: true, opacity: 0.13 }), tapeM = new THREE.MeshBasicMaterial({ color: 0xfffbe2, transparent: true, opacity: 0.82 });
       const inkM = mat(INK, { roughness: 0.6 });
-      box(HW * 2 + 0.6, 2.2, 0.3, inkM, 0, -1.1, HD + 0.15, false); // 手前の床のふち（取り出し口の下の箱をかくす）
-      // 高さ H（天井）で変わるもの: 奥・横のかべ・前の柱・上のわく・天井・レール。layout(H) で作り直す
+      box(HW * 2, 2.2, 0.12, floorM, 0, -1.11, HD + 0.06, false); // 手前の床のふち（この前に緑の板が立つ）
+      // 高さ H（天井）で変わるもの: 奥・横のかべ・チラシ・天井・レール。layout(H) で作り直す
       let tall = null, H = 0, TOP = 0, RAIL = 0;
       let carriage = null;
       const layout = (h) => {
@@ -112,13 +125,17 @@ export default function Crane({ onBack, onRecord }) {
         if (tall) { scene.remove(tall); tall.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
         tall = new THREE.Group(); scene.add(tall);
         const add = (w, hh, d, m, x, y, z, rs = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), m); b.position.set(x, y, z); b.receiveShadow = rs; tall.add(b); return b; };
-        tex.repeat.set(7, Math.max(3, Math.round(H / 1.15)));
         add(HW * 2, H, 0.2, wallM, 0, H / 2, -HD - 0.1);
-        add(0.2, H, HD * 2, sideM, -HW - 0.1, H / 2, 0);
-        add(0.2, H, HD * 2, sideM, HW + 0.1, H / 2, 0);
-        add(HW * 2 + 0.4, 0.2, HD * 2 + 0.4, mat(0xfffbea, { emissive: 0xfff3d6, emissiveIntensity: 0.9 }), 0, H + 0.1, 0, false); // 天井（光っている）
-        for (const x of [-HW - 0.15, HW + 0.15]) add(0.3, H + 0.4, 0.3, inkM, x, H / 2, HD + 0.15, false); // 前の柱
-        add(HW * 2 + 0.6, 0.45, 0.3, inkM, 0, H - 0.2, HD + 0.15, false); // 上のわく
+        for (const x of [-HW - 0.1, HW + 0.1]) add(0.2, H, HD * 2 + 0.24, sideM, x, H / 2, 0, false);
+        add(HW * 2, 0.2, HD * 2 + 0.24, mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.9 }), 0, H + 0.1, 0, false); // 天井（光っている）
+        // チラシ2枚。かべの高さに合わせて大きさを決める（下は景品でかくれるので上のほうに）
+        const fh = Math.min(4.5, H - 1.9), fw = fh * 0.75, fy = H - 0.75 - fh / 2 - Math.max(0, (H - 2.2 - fh) * 0.28);
+        [[-1, 0.035, 0], [1, -0.03, -0.22]].forEach(([s, rot, dy], i) => {
+          const g = new THREE.Group(); g.position.set(s * (fw / 2 + 0.24), fy + dy, -HD + 0.02); g.rotation.z = rot; tall.add(g);
+          const pl = (w, hh, m, x, y, z, r = 0) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); q.position.set(x, y, z); q.rotation.z = r; g.add(q); };
+          pl(fw, fh, flyShadeM, 0.06, -0.08, 0); pl(fw, fh, flyerM[i], 0, 0, 0.012);
+          pl(0.75, 0.24, tapeM, -fw / 2 + 0.1, fh / 2 - 0.1, 0.024, 0.75); pl(0.75, 0.24, tapeM, fw / 2 - 0.1, fh / 2 - 0.1, 0.024, -0.75);
+        });
         add(HW * 2, 0.12, 0.12, inkM, 0, RAIL, -HD + 0.3, false); // レール
         add(HW * 2, 0.12, 0.12, inkM, 0, RAIL, HD - 0.3, false);
         carriage = add(0.7, 0.2, HD * 2 - 0.6, inkM, c ? c.x : 0, RAIL, 0, false);
@@ -130,7 +147,11 @@ export default function Crane({ onBack, onRecord }) {
       const glassM = new THREE.MeshStandardMaterial({ color: LIME, transparent: true, opacity: 0.45, roughness: 0.3 });
       box(0.08, CH.wall, CH.z1 - CH.z0, glassM, CH.x1, CH.wall / 2, (CH.z0 + CH.z1) / 2, false);
       box(CH.x1 - CH.x0, CH.wall, 0.08, glassM, (CH.x0 + CH.x1) / 2, CH.wall / 2, CH.z0, false);
-      box(CH.x1 - CH.x0, 0.2, CH.z1 - CH.z0, mat(INK), (CH.x0 + CH.x1) / 2, -1.6, (CH.z0 + CH.z1) / 2, false);
+      // 穴の中（黒い箱）
+      const holeM = new THREE.MeshBasicMaterial({ color: INK });
+      box(CH.x1 - CH.x0, 2, 0.06, holeM, (CH.x0 + CH.x1) / 2, -1.02, CH.z0 + 0.03, false);
+      for (const x of [CH.x0 + 0.03, CH.x1 - 0.03]) box(0.06, 2, CH.z1 - CH.z0, holeM, x, -1.02, (CH.z0 + CH.z1) / 2, false);
+      box(CH.x1 - CH.x0, 0.2, CH.z1 - CH.z0, holeM, (CH.x0 + CH.x1) / 2, -2.1, (CH.z0 + CH.z1) / 2, false);
       const lc = document.createElement('canvas'); lc.width = 256; lc.height = 128;
       const l2 = lc.getContext('2d'); l2.fillStyle = '#c4f000'; l2.fillRect(0, 0, 256, 128); l2.fillStyle = '#1b1b18';
       l2.font = '900 84px Archivo, sans-serif'; l2.textAlign = 'center'; l2.textBaseline = 'middle'; l2.fillText('GET', 128, 68);
@@ -189,9 +210,10 @@ export default function Crane({ onBack, onRecord }) {
 
       /* ---- うごき ---- */
       drop = () => {
-        if (c.state !== 'idle') return;
+        if (c.state !== 'idle' || resultRef.current) return;
         if (coinRef.current <= 0) { setMsg('nocoin'); return; }
         if (spendRef.current) spendRef.current(); setMsg('');
+        played.current++; c.doneAt = 0;
         c.state = 'down'; c.timerAt = 0; setSec(null);
       };
       dropRef.current = drop;
@@ -243,7 +265,7 @@ export default function Crane({ onBack, onRecord }) {
         for (const p of prizes) {
           if (!p.gone && p.inChute && p.y < -1.2) {
             p.gone = true; p.holder.visible = false;
-            markGot(p.id); if (isEmojiPrize(p.id)) addFluffy(prizeGlyph(p.id)); setGot(p.id); gotRef.current = p.id; setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
+            gotIds.current.push(p.id); markGot(p.id); if (isEmojiPrize(p.id)) addFluffy(prizeGlyph(p.id)); setGot(p.id); gotRef.current = p.id; setWin((n) => n + 1); setMsg('GET!'); getRef.current = true; setGetOn(true);
             setTimeout(() => { if (dead) return; spawnPos(p, true); if (dress(p)) { p.holder.visible = true; p.play(''); } }, 2400);
           }
         }
@@ -262,7 +284,9 @@ export default function Crane({ onBack, onRecord }) {
           let dx = keys.r - keys.l, dz = keys.d - keys.u;
           if (!dx && Math.abs(stickRef.current.x) > 0.2) dx = stickRef.current.x;
           if (!dz && Math.abs(stickRef.current.y) > 0.2) dz = stickRef.current.y;
-          if (getRef.current) { dx = 0; dz = 0; } // GET! の画面中は動かさない
+          if (!c.doneAt) c.doneAt = performance.now();
+          if (played.current && coinRef.current <= 0 && !getRef.current && !resultRef.current && performance.now() - c.doneAt > 1300) showRef.current(); // コインを使い終わった
+          if (getRef.current || resultRef.current) { dx = 0; dz = 0; } // GET! の画面中は動かさない
           if ((dx || dz) && !c.timerAt && coinRef.current > 0) c.timerAt = performance.now(); // 動かしはじめた
           if (c.timerAt) {
             const left = LIMIT - (performance.now() - c.timerAt) / 1000;
@@ -324,6 +348,7 @@ export default function Crane({ onBack, onRecord }) {
         let sy = 0.01;
         for (const p of prizes) if (!p.gone && p !== c.held && Math.hypot(p.x - c.x, p.z - c.z) < R * 0.9) sy = Math.max(sy, p.y + 0.8);
         const gap = Math.max(0.2, (c.held ? c.y - 1.8 : c.y - 1.1) - sy);
+        blob.visible = sy > 0.02 || !inChuteXZ(c.x, c.z); // 穴の上には影を出さない
         blob.position.set(c.x, sy, c.z); blob.scale.setScalar(0.75 + Math.min(0.6, gap * 0.08)); blob.material.opacity = Math.max(0.45, 1 - gap * 0.05);
         for (const p of prizes) {
           if (p.gone) continue;
@@ -338,14 +363,14 @@ export default function Crane({ onBack, onRecord }) {
         }
         renderer.render(scene, camera);
       };
-      // 手前のわくの面（z=FRONT）が画面にぴったり: 床のふち（y=0）が画面の下、天井（y=H）が画面の上。
-      // 縦長の画面ほど台が高くなる。カメラは上のほう（H の 72%）から、まっすぐ奥を見る（レンズをずらして床を見せる）
+      // 手前の面（z=FRONT）が画面にぴったり: 床のふち（y=0）が画面の下、天井（y=H）が画面の上、横のかべが画面の左右。
+      // カメラは天井の近くから、まっすぐ奥を見る（レンズをずらして床を見せる）＝奥のかべの上のふちは、ほぼ画面の上
       const fit = () => {
         const w = wrap.clientWidth || 1, h = wrap.clientHeight || 1;
         renderer.setSize(w, h, false); canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-        const a = w / h, nh = Math.max(5.2, FW * 2 / a);
+        const a = w / h, nh = Math.max(5.4, FW * 2 / a);
         if (Math.abs(nh - H) > 0.01) { layout(nh); if (c.state === 'idle' || !c.y) c.y = TOP; }
-        const vw = H * a, camY = H * 0.72, near = 0.1, k = near / CAM_D;
+        const vw = H * a, camY = H * 0.97, near = 0.1, k = near / CAM_D;
         camera.position.set(0, camY, FRONT + CAM_D); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld();
         camera.projectionMatrix.makePerspective(-vw / 2 * k, vw / 2 * k, (H - camY) * k, (0 - camY) * k, near, 100);
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -373,21 +398,22 @@ export default function Crane({ onBack, onRecord }) {
   }, []);
 
   const ink = '#1b1b18';
-  const pill = { height: 38, display: 'flex', alignItems: 'center', gap: 5, padding: '0 12px', border: 'none', borderRadius: 999, background: '#fff', color: ink, fontSize: 14, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.15)' };
+  const pill = { height: 38, display: 'flex', alignItems: 'center', gap: 5, padding: '0 12px', border: 'none', borderRadius: 999, background: '#fff', color: ink, whiteSpace: 'nowrap', fontSize: 14, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.15)' };
   if (zukan) return <Zukan onBack={() => setZukan(false)} />;
   return (
-    <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: ink }}>
-      <div style={{ display: 'flex', alignItems: 'center', padding: '6px 12px 8px', gap: 8 }}>
-        <button onClick={(e) => { e.currentTarget.blur(); if (onBack) onBack(); }} style={pill}><span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る</button>
+    <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: '#fff' }}>
+      {!low && <Sign style={{ flex: '1 1 64px', minHeight: 56 }} />}
+      <div style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', padding: low ? '6px 12px' : '10px 14px', gap: 8 }}>
+        <button onClick={(e) => { e.currentTarget.blur(); leave(); }} style={pill}><span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る</button>
         <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
           {sec != null && <div style={{ background: sec <= 5 ? '#e5484d' : '#fff', color: sec <= 5 ? '#fff' : ink, borderRadius: 999, padding: '4px 16px', fontFamily: "'Space Mono',monospace", fontSize: 22, fontWeight: 700 }}>{sec}</div>}
         </div>
         <div style={{ ...pill, cursor: 'default' }}><CoinIcon size={20} /><span style={{ fontFamily: "'Space Mono',monospace", fontSize: 16, fontWeight: 700 }}>{coins}</span></div>
         <button onClick={() => setZukan(true)} style={pill}><span style={{ fontFamily: 'Material Symbols Rounded', fontSize: 18 }}>auto_stories</span>図鑑</button>
       </div>
-      <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-        <div ref={wrapRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: ink }} />
-        {!ready && <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, color: '#fff', fontSize: 15 }}>じゅんび中…</div>}
+      <div style={{ position: 'relative', flex: '1000 1 0', minHeight: 0, maxHeight: '128vw' }}>
+        <div ref={wrapRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
+        {!ready && <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 15 }}>じゅんび中…</div>}
         {msg === 'nocoin' && (
           <div onClick={() => setMsg('')} style={{ position: 'absolute', inset: 0, zIndex: 6, background: 'rgba(27,27,24,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div onClick={(e) => e.stopPropagation()} style={{ margin: '0 30px', width: '100%', background: '#fff', borderRadius: 24, padding: '24px 24px 18px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -399,13 +425,15 @@ export default function Crane({ onBack, onRecord }) {
             </div>
           </div>
         )}
-        {getOn && <Get key={win} id={got} onClose={closeGet} />}
       </div>
-      <div style={{ height: 176, display: 'flex', alignItems: 'center', padding: '0 26px calc(env(safe-area-inset-bottom))', background: ink }}>
-        <Joystick onChange={(o) => { stickRef.current = o; }} />
+      <Board h={low ? 16 : 26} />
+      <div style={{ flex: '0 0 auto', height: low ? 104 : 168, display: 'flex', alignItems: 'center', padding: '0 26px calc(env(safe-area-inset-bottom))', background: '#fffff8' }}>
+        <Joystick size={low ? 92 : 132} onChange={(o) => { stickRef.current = o; }} />
         <div style={{ flex: 1 }} />
-        <Decide enabled={!getOn} onTap={() => dropRef.current && dropRef.current()} />
+        <Decide size={low ? 84 : 108} enabled={!getOn} onTap={() => dropRef.current && dropRef.current()} />
       </div>
+      {getOn && <Get key={win} id={got} onClose={closeGet} />}
+      {result && <CraneResult ids={result} onClose={() => onBack && onBack()} />}
     </div>
   );
 }
@@ -413,6 +441,16 @@ export default function Crane({ onBack, onRecord }) {
 /* コインのしるし（黄色いまるに C） */
 export function CoinIcon({ size = 22 }) {
   return <span style={{ width: size, height: size, flex: '0 0 auto', boxSizing: 'border-box', borderRadius: '50%', background: '#f0c24b', border: `${size * 0.11}px solid #1b1b18`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.5, fontWeight: 900, fontFamily: "'Archivo','Space Mono',sans-serif", color: '#1b1b18', lineHeight: 1 }}>C</span>;
+}
+
+/* 上の看板（ライム・ロゴ） */
+function Sign({ style }) {
+  return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#c4f000', overflow: 'hidden', ...style }}><img src="/crane/sign.png" alt="HodoHodo Effort" style={{ display: 'block', width: '78%', maxWidth: 560, height: '48%', objectFit: 'contain' }} /></div>;
+}
+
+/* 手前に立っている緑の板。上のふち（厚み）だけ少し光る */
+function Board({ h }) {
+  return <div style={{ flex: '0 0 auto', height: h, boxSizing: 'border-box', background: 'linear-gradient(90deg,#d8e89a,#9abd00 51%,#eef7cc 88%) top/100% 5px no-repeat, #c4f000', position: 'relative', zIndex: 2 }}><div style={{ position: 'absolute', left: 0, right: 0, top: 4, height: 1, background: '#597200' }} /></div>;
 }
 
 /* 左下のスティック。指をはなすと まん中にもどる */
@@ -426,25 +464,25 @@ function Joystick({ onChange, size = 136 }) {
     setK({ x: dx, y: dy }); onChange({ x: dx / r, y: dy / r });
   };
   const end = () => { on.current = false; setK({ x: 0, y: 0 }); onChange({ x: 0, y: 0 }); };
-  const arrow = (st, ic) => <span style={{ position: 'absolute', ...st, fontFamily: 'Material Symbols Rounded', fontSize: 22, color: 'rgba(255,255,255,.5)', pointerEvents: 'none' }}>{ic}</span>;
+  const arrow = (st, ic) => <span style={{ position: 'absolute', ...st, fontFamily: 'Material Symbols Rounded', fontSize: 22, color: 'rgba(27,27,24,.45)', pointerEvents: 'none' }}>{ic}</span>;
   return (
     <div ref={ref} onPointerDown={(e) => { on.current = true; e.currentTarget.setPointerCapture(e.pointerId); set(e); }} onPointerMove={(e) => { if (on.current) set(e); }} onPointerUp={end} onPointerCancel={end}
-      style={{ position: 'relative', width: size, height: size, flex: '0 0 auto', borderRadius: '50%', background: 'rgba(255,255,255,.12)', border: '2px solid rgba(255,255,255,.25)', boxSizing: 'border-box', touchAction: 'none', cursor: 'grab' }}>
+      style={{ position: 'relative', width: size, height: size, flex: '0 0 auto', borderRadius: '50%', background: '#efeddf', border: '2px solid #d9d6c5', boxSizing: 'border-box', touchAction: 'none', cursor: 'grab' }}>
       {arrow({ top: 4, left: '50%', transform: 'translateX(-50%)' }, 'keyboard_arrow_up')}
       {arrow({ bottom: 4, left: '50%', transform: 'translateX(-50%)' }, 'keyboard_arrow_down')}
       {arrow({ left: 4, top: '50%', transform: 'translateY(-50%)' }, 'keyboard_arrow_left')}
       {arrow({ right: 4, top: '50%', transform: 'translateY(-50%)' }, 'keyboard_arrow_right')}
-      <span style={{ position: 'absolute', left: '50%', top: '50%', width: size * 0.44, height: size * 0.44, marginLeft: -size * 0.22, marginTop: -size * 0.22, borderRadius: '50%', background: 'radial-gradient(circle at 35% 30%, #fff, #dcd8cc)', boxShadow: '0 4px 10px rgba(0,0,0,.4)', transform: `translate(${k.x}px, ${k.y}px)`, pointerEvents: 'none' }} />
+      <span style={{ position: 'absolute', left: '50%', top: '50%', width: size * 0.44, height: size * 0.44, marginLeft: -size * 0.22, marginTop: -size * 0.22, borderRadius: '50%', background: 'radial-gradient(circle at 35% 30%, #fff, #dcd8cc)', boxShadow: '0 3px 8px rgba(27,27,24,.28)', transform: `translate(${k.x}px, ${k.y}px)`, pointerEvents: 'none' }} />
     </div>
   );
 }
 
 /* 右下の大きい「決定」ボタン */
-function Decide({ onTap, enabled }) {
+function Decide({ onTap, enabled, size }) {
   const [down, setDown] = React.useState(false);
   return (
     <button onPointerDown={() => setDown(true)} onPointerUp={() => setDown(false)} onPointerLeave={() => setDown(false)} onClick={(e) => { e.currentTarget.blur(); if (enabled) onTap(); }}
-      style={{ width: 112, height: 112, borderRadius: '50%', border: '4px solid #fff', background: enabled ? '#c4f000' : '#55554e', color: '#1b1b18', fontSize: 24, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', transform: `scale(${down ? 0.92 : 1})`, transition: 'transform .09s', boxShadow: `0 ${down ? 2 : 6}px ${down ? 4 : 14}px rgba(0,0,0,.5)`, flex: '0 0 auto' }}>決定</button>
+      style={{ width: size, height: size, borderRadius: '50%', border: '4px solid #1b1b18', background: enabled ? '#c4f000' : '#dedccf', color: '#1b1b18', fontSize: size * 0.21, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', transform: `scale(${down ? 0.92 : 1})`, transition: 'transform .09s', boxShadow: `0 ${down ? 2 : 6}px ${down ? 4 : 14}px rgba(27,27,24,.22)`, flex: '0 0 auto' }}>決定</button>
   );
 }
 
