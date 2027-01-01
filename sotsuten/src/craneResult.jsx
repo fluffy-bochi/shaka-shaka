@@ -5,17 +5,18 @@ import { makeFluffy } from './items';
 /* クレーンゲームの結果画面（卒展と Web版で同じファイル）。
    カードの絵は drawCard でキャンバスにかく。画面に出すのも、保存する記念写真も、同じ drawCard。
    取れた数で いぬの絵と言葉が変わる（public/crane/dog_0〜3.webp・tools/resultdogs.html で作る。3 はデザインの絵）。
-   記念写真: 卒展は QR（photoUrl）。取ったものと時刻が QR の中に入っていて、スマホで開いたページ（CardPage）が同じ絵をかきなおす
+   記念写真: 卒展は QR（photoUrl）。取ったものと時刻が QR の中に入っていて、スマホで開いたページ（ほどふぉのサイトの photo.html・kame-pace_site/tools/build_photo.py）が同じ絵をかきなおす
    ＝画像はどこにも送らない・iPad がインターネットにつながっていなくても QR は出る。Web版は その場で保存 */
-export const CARD_URL = 'https://sotsuten.vercel.app/';
+export const CARD_URL = 'https://kame-pace-site.mofupowa.workers.dev/photo';
 const W = 620, H = 800, CX = 26, CY = 122, CW = 568, CH = 652; // 絵の大きさ・カードの場所
 const ROW = { x: CX + 44, y: CY + 338, w: 480, h: 150, gap: 14 }; // 取ったもののならび
 const QR = { x: CX + CW - 44 - 112, y: CY + 500, s: 112 };
 const INK = '#1b1b18', LIME = '#c4f000', BLUE = '#2f7bff', PINK = '#ff6fb5', AQUA = '#6fe6ff';
+const PLACE = ['＠札幌市立大学デザイン学部', '卒業・修了展2027']; // 卒展だけ: 日時の上に出す
 export const resultText = (n) => (n >= 3 ? 'いっぱいとれたね！' : n === 2 ? 'ふたつもとれたね！' : n === 1 ? 'ひとつとれたね！' : 'つぎはとれるといいね');
 
 const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
-const fonts = () => Promise.all(["900 36px 'Zen Kaku Gothic New'", "700 30px 'Space Mono'"].map((f) => document.fonts.load(f, 'いっぱいとれたねふひつぎはるといね！月日記念写真0:').catch(() => {})));
+const fonts = () => Promise.all(["900 36px 'Zen Kaku Gothic New'", "700 30px 'Space Mono'"].map((f) => document.fonts.load(f, 'いっぱいとれたねふひつぎはるといね！月日記念写真0:' + PLACE.join('')).catch(() => {})));
 
 /* 取ったものの絵（透過）。絵文字はニットの写真・服は3Dをその場で写す */
 const thumbs = {};
@@ -48,7 +49,7 @@ function slot(g, x, y, s, img, empty) {
   if (img) g.drawImage(img, x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84);
 }
 /* photo: 記念写真（後ろをぬって、取ったものを全部入れて、QR のかわりに看板を入れる） */
-export async function drawCard(cv, { ids, time, photo = false, k = 2 }) {
+export async function drawCard(cv, { ids, time, photo = false, place = false, k = 2 }) {
   const n = ids.length;
   const [dog, sign, pics] = await Promise.all([loadImg(`/crane/dog_${Math.min(3, n)}.webp`), photo ? loadImg('/crane/sign.png') : null, photo ? Promise.all(ids.map(thumb)) : [], fonts()]);
   cv.width = W * k; cv.height = H * k;
@@ -76,7 +77,8 @@ export async function drawCard(cv, { ids, time, photo = false, k = 2 }) {
   // 取ったもの
   if (n <= 3) for (let i = 0; i < 3; i++) { if (photo || i >= n) slot(g, ROW.x + i * (150 + ROW.gap + 1), ROW.y, 150, pics[i], i >= n); }
   else if (photo) { const c = n <= 5 ? n : Math.ceil(n / 2), rows = Math.ceil(n / c), q = Math.min((ROW.w - 10 * (c - 1)) / c, (ROW.h - 8 * (rows - 1)) / rows), x0 = ROW.x + (ROW.w - q * c - 10 * (c - 1)) / 2, y0 = ROW.y + (ROW.h - q * rows - 8 * (rows - 1)) / 2; pics.forEach((p, i) => slot(g, x0 + (i % c) * (q + 10), y0 + Math.floor(i / c) * (q + 8), q, p)); }
-  // 時刻
+  // 場所・時刻
+  if (place) { g.textAlign = 'left'; g.fillStyle = INK; g.font = "900 20px 'Zen Kaku Gothic New', sans-serif"; PLACE.forEach((s, i) => g.fillText(s, ROW.x, CY + CH - 119 + i * 27)); }
   g.textAlign = 'left'; g.fillStyle = INK; g.font = "700 30px 'Space Mono','Zen Kaku Gothic New', monospace"; const dt = `${time.getMonth() + 1}月${time.getDate()}日`, hm = `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`;
   g.fillText(dt, ROW.x, CY + CH - 50); g.fillText(hm, ROW.x + g.measureText(dt).width + 22, CY + CH - 50);
   if (photo && sign) { const sw = 210, sh = sw * sign.height / sign.width; rr(g, CX + CW - 44 - sw - 20, CY + CH - 84, sw + 28, 50, 25); g.fillStyle = LIME; g.fill(); g.drawImage(sign, CX + CW - 44 - sw - 6, CY + CH - 59 - sh / 2, sw, sh); }
@@ -91,7 +93,7 @@ export function parseCard(s) {
   const ids = r.slice(0, 20).map((x) => (WEARS.some((w) => w.id === x) ? x : /^[0-9a-f]{2,5}(-[0-9a-f]{2,5})*$/.test(x) ? 'e:' + String.fromCodePoint(...x.split('-').map((h) => parseInt(h, 16))) : null)).filter(Boolean);
   return { ids, time };
 }
-const photoBlob = async (ids, time) => { const cv = document.createElement('canvas'); await drawCard(cv, { ids, time, photo: true }); return new Promise((r) => cv.toBlob(r, 'image/png')); };
+export const photoBlob = async (ids, time, place) => { const cv = document.createElement('canvas'); await drawCard(cv, { ids, time, place, photo: true }); return new Promise((r) => cv.toBlob(r, 'image/png')); };
 export async function savePhoto(blob) { // スマホは共有のまど（写真に保存）・だめならダウンロード
   const file = new File([blob], 'hodohodo-crane.png', { type: 'image/png' });
   if (/Android|iPhone|iPad|Macintosh.*Mobile/.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -108,7 +110,7 @@ export default function CraneResult({ ids, onClose, qr, keyhint }) {
     const f = () => { const w = box.current.clientWidth, h = box.current.clientHeight; setK(Math.min(1.3, (w - 20) / W, Math.max(0.5, (h - 90) / H))); };
     f(); const ro = new ResizeObserver(f); ro.observe(box.current); return () => ro.disconnect();
   }, []);
-  React.useEffect(() => { const c = document.createElement('canvas'); let dead = false; drawCard(c, { ids, time: now }).then(() => { if (dead || !cv.current) return; cv.current.width = c.width; cv.current.height = c.height; cv.current.getContext('2d').drawImage(c, 0, 0); }); if (qr) qr(photoUrl(ids, now)).then((u) => { if (!dead) setCode(u); }); return () => { dead = true; }; }, [min]);
+  React.useEffect(() => { const c = document.createElement('canvas'); let dead = false; drawCard(c, { ids, time: now, place: !!qr }).then(() => { if (dead || !cv.current) return; cv.current.width = c.width; cv.current.height = c.height; cv.current.getContext('2d').drawImage(c, 0, 0); }); if (qr) qr(photoUrl(ids, now)).then((u) => { if (!dead) setCode(u); }); return () => { dead = true; }; }, [min]);
   React.useEffect(() => { let dead = false; ids.forEach((i) => thumb(i).then((im) => { if (!dead && im) setPics((p) => ({ ...p, [i]: im.src })); })); return () => { dead = true; }; }, []);
   const closeRef = React.useRef(onClose); closeRef.current = onClose;
   React.useEffect(() => { // 決定・戻る＝とじる、左右＝取ったものを送る
@@ -139,19 +141,6 @@ export default function CraneResult({ ids, onClose, qr, keyhint }) {
           <span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る{keyhint && <span className="keyhint">Esc</span>}
         </button>
       </div>
-    </div>
-  );
-}
-
-/* スマホで QR を開いたページ（/?card=…） */
-export function CardPage({ data }) {
-  const [url, setUrl] = React.useState(''), blob = React.useRef(null);
-  React.useEffect(() => { const { ids, time } = parseCard(data); photoBlob(ids, time).then((b) => { blob.current = b; const f = new FileReader(); f.onload = () => setUrl(f.result); f.readAsDataURL(b); }); }, [data]);
-  return (
-    <div style={{ minHeight: '100dvh', background: '#f7f4ec', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '20px 16px calc(24px + env(safe-area-inset-bottom))', boxSizing: 'border-box', color: INK }}>
-      {url ? <img src={url} alt="クレーンゲームの記念写真" style={{ width: '100%', maxWidth: 440, borderRadius: 14, WebkitTouchCallout: 'default', WebkitUserSelect: 'auto', userSelect: 'auto', pointerEvents: 'auto' }} /> : <div style={{ fontWeight: 800, height: 400, display: 'flex', alignItems: 'center' }}>写真をかいています…</div>}
-      <button disabled={!url} onClick={() => savePhoto(blob.current)} style={{ width: '100%', maxWidth: 440, height: 54, border: 'none', borderRadius: 999, background: LIME, color: INK, fontSize: 18, fontWeight: 900, fontFamily: 'inherit' }}>画像を保存</button>
-      <div style={{ fontSize: 13, fontWeight: 700, color: '#55554e' }}>保存できないときは、写真を長押ししてください</div>
     </div>
   );
 }

@@ -116,10 +116,10 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       const inkM = mat(INK, { roughness: 0.6 });
       box(HW * 2, 2.2, 0.12, floorM, 0, -1.11, HD + 0.06, false); // 手前の床のふち（この前に緑の板が立つ）
       // 高さ H（天井）で変わるもの: 奥・横のかべ・チラシ・天井・レール。layout(H) で作り直す
-      let tall = null, H = 0, TOP = 0, RAIL = 0;
+      let tall = null, H = 0, TOP = 0, RAIL = 0, PAD = 0; // PAD: 上のボタンにかくれる高さ（レールとチラシはその下に）
       let carriage = null;
-      const layout = (h) => {
-        H = h; TOP = H - 1.5; RAIL = H - 0.55;
+      const layout = (h, pad) => {
+        H = h; PAD = pad; TOP = H - PAD - 1.5; RAIL = H - PAD - 0.55;
         if (tall) { scene.remove(tall); tall.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
         tall = new THREE.Group(); scene.add(tall);
         const add = (w, hh, d, m, x, y, z, rs = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), m); b.position.set(x, y, z); b.receiveShadow = rs; tall.add(b); return b; };
@@ -127,7 +127,8 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
         for (const x of [-HW - 0.1, HW + 0.1]) add(0.2, H, HD * 2 + 0.24, sideM, x, H / 2, 0, false);
         add(HW * 2, 0.2, HD * 2 + 0.24, mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.9 }), 0, H + 0.1, 0, false); // 天井（光っている）
         // チラシ2枚。かべの高さに合わせて大きさを決める（下は景品でかくれるので上のほうに）
-        const fh = Math.min(4.5, H - 1.9), fw = fh * 0.75, fy = H - 0.75 - fh / 2 - Math.max(0, (H - 2.2 - fh) * 0.28);
+        const e = H * 0.97, yT = e - (e - RAIL) * 1.39 - 0.12; // yT: 手前のレールが奥のかべで重なって見える高さ。チラシはその下
+        const fh = Math.min(4.5, yT - 1.1), fw = fh * 0.75, fy = yT - fh / 2 - Math.max(0, (yT - 1.5 - fh) * 0.2);
         [[-1, 0.035, 0], [1, -0.03, -0.22]].forEach(([s, rot, dy], i) => {
           const g = new THREE.Group(); g.position.set(s * (fw / 2 + 0.24), fy + dy, -HD + 0.02); g.rotation.z = rot; tall.add(g);
           const pl = (w, hh, m, x, y, z, r = 0) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); q.position.set(x, y, z); q.rotation.z = r; g.add(q); };
@@ -365,8 +366,8 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       const fit = () => {
         const w = wrap.clientWidth || 1, h = wrap.clientHeight || 1;
         renderer.setSize(w, h, false); canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-        const a = w / h, nh = Math.max(5.4, FW * 2 / a);
-        if (Math.abs(nh - H) > 0.01) { layout(nh); if (c.state === 'idle' || !c.y) c.y = TOP; }
+        const a = w / h, top = (wrap.previousElementSibling || {}).offsetHeight || 0, nh = Math.max(5.4 / (1 - Math.min(0.4, top / h)), FW * 2 / a), pad = nh * top / h;
+        if (Math.abs(nh - H) > 0.01 || Math.abs(pad - PAD) > 0.01) { layout(nh, pad); if (c.state === 'idle' || !c.y) c.y = TOP; }
         const vw = H * a, camY = H * 0.97, near = 0.1, k = near / CAM_D;
         camera.position.set(0, camY, FRONT + CAM_D); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld();
         camera.projectionMatrix.makePerspective(-vw / 2 * k, vw / 2 * k, (H - camY) * k, (0 - camY) * k, near, 100);
@@ -398,7 +399,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
   return (
     <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', background: '#fff', display: 'flex', flexDirection: 'column' }}>
       <Sign style={{ flex: '0 0 11.5%' }} />
-      <div style={{ position: 'relative', flex: '0 0 72px' }}>
+      <div style={{ position: 'relative', zIndex: 3, flex: '0 0 72px', marginBottom: -72 }}>
       <button onClick={(e) => { e.currentTarget.blur(); leave(); }} style={{ position: 'absolute', left: 24, top: 15, zIndex: 5, display: 'flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 999, background: '#fff', color: ink, padding: '9px 18px 9px 12px', fontSize: 16, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 10px rgba(27,27,24,.15)' }}>
         <span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る<span className="keyhint">Esc</span>
       </button>
@@ -484,12 +485,12 @@ function Get({ id, onClose }) {
       <div style={{ fontSize: 26, fontWeight: 900, color: '#1b1b18' }}>{prizeName(id)}</div>
       {emoji ? (<>
         <div style={{ marginTop: 6, fontSize: 17, fontWeight: 700, color: '#55554e' }}>これから記録すると、この絵文字がニットになるよ</div>
-        <div style={{ marginTop: 14, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🟢 決定でとじる</div>
+        <div style={{ marginTop: 14, background: '#1b1b18', color: '#fff', borderRadius: 999, padding: '10px 26px', fontSize: 18, fontWeight: 900 }}>🔴 決定でとじる</div>
       </>) : (<>
         <div style={{ marginTop: 6, fontSize: 20, fontWeight: 900, color: '#1b1b18' }}>いぬに着せる？</div>
         <div style={{ marginTop: 4, fontSize: 15, fontWeight: 700, color: '#55554e' }}>着せると、毎日いぬがランダムに着がえるよ</div>
         <div style={{ display: 'flex', gap: 12, marginTop: 14 }}>
-          <button onClick={() => onClose(true)} style={{ border: 'none', borderRadius: 999, background: '#c4f000', color: '#1b1b18', padding: '12px 28px', fontSize: 19, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>🟢 着せる</button>
+          <button onClick={() => onClose(true)} style={{ border: 'none', borderRadius: 999, background: '#c4f000', color: '#1b1b18', padding: '12px 28px', fontSize: 19, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>🔴 着せる</button>
           <button onClick={() => onClose(false)} style={{ border: 'none', borderRadius: 999, background: '#fff', color: '#1b1b18', padding: '12px 24px', fontSize: 17, fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', boxShadow: '0 2px 8px rgba(27,27,24,.15)' }}>着せない<span className="keyhint">Esc</span></button>
         </div>
       </>)}

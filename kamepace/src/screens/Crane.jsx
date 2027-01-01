@@ -118,10 +118,10 @@ export default function Crane({ onBack, onRecord }) {
       const inkM = mat(INK, { roughness: 0.6 });
       box(HW * 2, 2.2, 0.12, floorM, 0, -1.11, HD + 0.06, false); // 手前の床のふち（この前に緑の板が立つ）
       // 高さ H（天井）で変わるもの: 奥・横のかべ・チラシ・天井・レール。layout(H) で作り直す
-      let tall = null, H = 0, TOP = 0, RAIL = 0;
+      let tall = null, H = 0, TOP = 0, RAIL = 0, PAD = 0; // PAD: 上のボタンにかくれる高さ（レールとチラシはその下に）
       let carriage = null;
-      const layout = (h) => {
-        H = h; TOP = H - 1.5; RAIL = H - 0.55;
+      const layout = (h, pad) => {
+        H = h; PAD = pad; TOP = H - PAD - 1.5; RAIL = H - PAD - 0.55;
         if (tall) { scene.remove(tall); tall.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
         tall = new THREE.Group(); scene.add(tall);
         const add = (w, hh, d, m, x, y, z, rs = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), m); b.position.set(x, y, z); b.receiveShadow = rs; tall.add(b); return b; };
@@ -129,7 +129,8 @@ export default function Crane({ onBack, onRecord }) {
         for (const x of [-HW - 0.1, HW + 0.1]) add(0.2, H, HD * 2 + 0.24, sideM, x, H / 2, 0, false);
         add(HW * 2, 0.2, HD * 2 + 0.24, mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.9 }), 0, H + 0.1, 0, false); // 天井（光っている）
         // チラシ2枚。かべの高さに合わせて大きさを決める（下は景品でかくれるので上のほうに）
-        const fh = Math.min(4.5, H - 1.9), fw = fh * 0.75, fy = H - 0.75 - fh / 2 - Math.max(0, (H - 2.2 - fh) * 0.28);
+        const e = H * 0.97, yT = e - (e - RAIL) * 1.39 - 0.12; // yT: 手前のレールが奥のかべで重なって見える高さ。チラシはその下
+        const fh = Math.min(4.5, yT - 1.1), fw = fh * 0.75, fy = yT - fh / 2 - Math.max(0, (yT - 1.5 - fh) * 0.2);
         [[-1, 0.035, 0], [1, -0.03, -0.22]].forEach(([s, rot, dy], i) => {
           const g = new THREE.Group(); g.position.set(s * (fw / 2 + 0.24), fy + dy, -HD + 0.02); g.rotation.z = rot; tall.add(g);
           const pl = (w, hh, m, x, y, z, r = 0) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); q.position.set(x, y, z); q.rotation.z = r; g.add(q); };
@@ -368,8 +369,8 @@ export default function Crane({ onBack, onRecord }) {
       const fit = () => {
         const w = wrap.clientWidth || 1, h = wrap.clientHeight || 1;
         renderer.setSize(w, h, false); canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-        const a = w / h, nh = Math.max(5.4, FW * 2 / a);
-        if (Math.abs(nh - H) > 0.01) { layout(nh); if (c.state === 'idle' || !c.y) c.y = TOP; }
+        const a = w / h, top = (wrap.previousElementSibling || {}).offsetHeight || 0, nh = Math.max(5.4 / (1 - Math.min(0.4, top / h)), FW * 2 / a), pad = nh * top / h;
+        if (Math.abs(nh - H) > 0.01 || Math.abs(pad - PAD) > 0.01) { layout(nh, pad); if (c.state === 'idle' || !c.y) c.y = TOP; }
         const vw = H * a, camY = H * 0.97, near = 0.1, k = near / CAM_D;
         camera.position.set(0, camY, FRONT + CAM_D); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld();
         camera.projectionMatrix.makePerspective(-vw / 2 * k, vw / 2 * k, (H - camY) * k, (0 - camY) * k, near, 100);
@@ -403,7 +404,8 @@ export default function Crane({ onBack, onRecord }) {
   return (
     <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: '#fff' }}>
       {!low && <Sign style={{ flex: '1 1 64px', minHeight: 56 }} />}
-      <div style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', padding: low ? '6px 12px' : '10px 14px', gap: 8 }}>
+      <div style={{ position: 'relative', flex: '1000 1 0', minHeight: 0, maxHeight: '142vw' }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, zIndex: 3, display: 'flex', alignItems: 'center', padding: low ? '6px 12px' : '10px 14px', gap: 8 }}>
         <button onClick={(e) => { e.currentTarget.blur(); leave(); }} style={pill}><span style={{ fontSize: 20, lineHeight: 1 }}>‹</span>戻る</button>
         <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
           {sec != null && <div style={{ background: sec <= 5 ? '#e5484d' : '#fff', color: sec <= 5 ? '#fff' : ink, borderRadius: 999, padding: '4px 16px', fontFamily: "'Space Mono',monospace", fontSize: 22, fontWeight: 700 }}>{sec}</div>}
@@ -411,7 +413,6 @@ export default function Crane({ onBack, onRecord }) {
         <div style={{ ...pill, cursor: 'default' }}><CoinIcon size={20} /><span style={{ fontFamily: "'Space Mono',monospace", fontSize: 16, fontWeight: 700 }}>{coins}</span></div>
         <button onClick={() => setZukan(true)} style={pill}><span style={{ fontFamily: 'Material Symbols Rounded', fontSize: 18 }}>auto_stories</span>図鑑</button>
       </div>
-      <div style={{ position: 'relative', flex: '1000 1 0', minHeight: 0, maxHeight: '128vw' }}>
         <div ref={wrapRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
         {!ready && <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 15 }}>じゅんび中…</div>}
         {msg === 'nocoin' && (
