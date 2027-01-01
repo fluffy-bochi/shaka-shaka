@@ -71,7 +71,7 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
     // GET の画面では 戻る＝着せない（ゲーム画面からは戻らない）
     const onEsc = (e) => { if (getRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); closeRef.current(false); }
-      else if (played.current && !resultRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); leaveRef.current(); } };
+      else if (!resultRef.current && (e.key === 'Escape' || e.key === 'Backspace')) { e.preventDefault(); e.stopImmediatePropagation(); leaveRef.current(); } };
     window.addEventListener('keydown', onEsc, true);
 
     import('three').then((THREE) => {

@@ -417,7 +417,7 @@ export default function Interactive() {
         else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); setNoCoin(false); }
         return;
       }
-      if (tabRef.current === 'crane' && e.key !== 'Escape' && e.key !== 'Backspace') return; // クレーンゲーム（Crane.jsx）が受け取る（戻るだけここ）
+      if (tabRef.current === 'crane') return; // クレーンゲーム（Crane.jsx）が全部受け取る（ESP32 のボタンは window に直接とどくので、ここが先に動いてしまう）
       if (e.key === 'Enter' && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) {
         e.preventDefault(); if (tabRef.current !== 'home') setTab('record'); return; // タイムラインでは決定は何もしない // Enter（やるきーぬのウィンドウの「記録する」）で記録画面を開く
       }
