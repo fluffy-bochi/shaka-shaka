@@ -257,6 +257,16 @@ function Confirm({ v }) {
             <input type="date" value={v.recordDate} onChange={(e) => e.target.value && v.onRecordDate(e.target.value)} style={{ ...timeIn, width: 'auto', padding: '4px 8px' }} />
           </div>
         )}
+        {/* 所要時間モード: 全体の時間（はじめは 記録した時刻＝終わり。変えるとその中で配分） */}
+        {v.isDurationMode && !v.hasOverallTime && v.durFromHm && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap', marginTop: 10 }}>
+            <span style={{ fontSize: 12, color: '#55554e', marginRight: 4 }}>全体</span>
+            <input type="time" value={hmIn(v.durFromHm)} onChange={(e) => e.target.value && v.onDurFrom(hmOut(e.target.value, v.durFromHm))} aria-label="全体の始まり" style={timeIn} />
+            <span style={{ color: '#8a8a82', fontSize: 12, margin: '0 4px' }}>→</span>
+            <input type="time" value={hmIn(v.durToHm)} onChange={(e) => e.target.value && v.onDurTo(hmOut(e.target.value, v.durToHm))} aria-label="全体の終わり" style={timeIn} />
+            {v.durRangeSet && <button onClick={v.onDurReset} style={{ marginLeft: 6, border: 'none', background: 'none', padding: '2px 4px', fontSize: 11.5, fontWeight: 700, color: '#8a8a82', cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>もとにもどす</button>}
+          </div>
+        )}
         {v.hasOverallTime && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap', marginTop: 10 }}>
             <span style={{ fontSize: 12, color: '#55554e', marginRight: 4 }}>全体</span>
@@ -321,6 +331,13 @@ function Confirm({ v }) {
             <span style={msIcon(17, '#55554e', false)}>bookmark_add</span>テンプレートへ
           </button>
         </div>
+        {/* 予定の枠に入れるとき: 同じ名前の予定には、つぎからこの行動を自動で入れる */}
+        {v.frameAutoName && (
+          <button onClick={v.toggleFrameAuto} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', marginTop: 16, border: '1.5px solid ' + (v.frameAuto ? '#1b1b18' : '#e4e1d8'), borderRadius: 12, background: v.frameAuto ? '#f2f9d6' : '#fff', padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+            <span style={msIcon(20, '#1b1b18', v.frameAuto)}>{v.frameAuto ? 'check_box' : 'check_box_outline_blank'}</span>
+            <span style={{ flex: 1, fontSize: 12.5, fontWeight: 700, color: '#1b1b18', lineHeight: 1.5 }}>「{v.frameAutoName}」の予定には、この行動を自動で入れる</span>
+          </button>
+        )}
         {v.isEditFlow && (
           <button onClick={v.trashOriginal} style={{ display: 'flex', alignItems: 'center', gap: 4, margin: '22px auto 0', border: 'none', background: 'none', color: '#d9534f', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit' }}>削除</button>
         )}
@@ -480,11 +497,28 @@ function ActAddPopup({ v }) {
             </div>
           )}
         </div>
+        {/* コピー元の 体・心（基準の時間あたり）＋「数字で入れる」 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+          <span style={{ flex: 1, fontSize: 11.5, fontWeight: 700, color: '#8a8a82', fontFamily: 'inherit' }}>コピー元：<span style={{ ...mono, color: '#55554e' }}>{v.actSrcFat}</span></span>
+          <button onClick={v.toggleActManual} style={{ border: '1.5px solid ' + (v.actManual ? '#1b1b18' : '#e4e1d8'), background: v.actManual ? '#fbfdf0' : '#fff', borderRadius: 999, padding: '5px 11px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', color: '#1b1b18' }}>{v.actManual ? 'くらべて決める' : '数字で入れる'}</button>
+        </div>
+        {v.actManual ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14 }}>
+            {[['b', '体'], ['m', '心']].map(([k, lab]) => (
+              <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, color: '#55554e' }}>
+                {lab}{v.actIsRecover ? '−' : '+'}
+                <input type="number" inputMode="numeric" min="0" value={v.actManual[k]} onChange={(e) => v.setActManual(k, e.target.value)} style={{ ...mono, width: 56, textAlign: 'center', fontSize: 15, fontWeight: 700, border: '1.5px solid #e4e1d8', borderRadius: 10, padding: '7px 4px' }} />
+              </label>
+            ))}
+            <span style={{ fontSize: 12, fontWeight: 700, color: '#8a8a82' }}>／{v.actSrcFat.split('／')[1]}</span>
+          </div>
+        ) : (<>
         {/* くらべてどう？（体・心それぞれ。回復系は「回復の量」で比べる） */}
         <div style={{ fontSize: 12, fontWeight: 700, marginTop: 16, color: '#55554e' }}>「{v.actSrcName}」と同じ時間やったとして、{v.actIsRecover ? 'からだの回復は？' : 'からだは？'}</div>
         {cmpBtns(v.actBodyOpts)}
         <div style={{ fontSize: 12, fontWeight: 700, marginTop: 12, color: '#55554e' }}>{v.actIsRecover ? 'こころの回復は？' : 'こころは？'}</div>
         {cmpBtns(v.actMindOpts)}
+        </>)}
         <div style={{ background: '#c4f000', borderRadius: 12, padding: '9px 14px', marginTop: 12, textAlign: 'center' }}>
           <span style={{ ...mono, fontSize: 13, fontWeight: 700, color: '#2f3a00' }}>{v.actIsRecover ? '回復の目安' : '目安'} {v.actEstText}</span>
         </div>
@@ -574,11 +608,28 @@ function NewActPopup({ v }) {
             </div>
           )}
         </div>
+        {/* コピー元の 体・心（基準の時間あたり）＋「数字で入れる」 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+          <span style={{ flex: 1, fontSize: 11.5, fontWeight: 700, color: '#8a8a82', fontFamily: 'inherit' }}>コピー元：<span style={{ ...mono, color: '#55554e' }}>{v.newActSrcFat}</span></span>
+          <button onClick={v.toggleNewActManual} style={{ border: '1.5px solid ' + (v.newActManual ? '#1b1b18' : '#e4e1d8'), background: v.newActManual ? '#fbfdf0' : '#fff', borderRadius: 999, padding: '5px 11px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', color: '#1b1b18' }}>{v.newActManual ? 'くらべて決める' : '数字で入れる'}</button>
+        </div>
+        {v.newActManual ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14 }}>
+            {[['b', '体'], ['m', '心']].map(([k, lab]) => (
+              <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, color: '#55554e' }}>
+                {lab}{v.newActIsRecover ? '−' : '+'}
+                <input type="number" inputMode="numeric" min="0" value={v.newActManual[k]} onChange={(e) => v.setNewActManual(k, e.target.value)} style={{ ...mono, width: 56, textAlign: 'center', fontSize: 15, fontWeight: 700, border: '1.5px solid #e4e1d8', borderRadius: 10, padding: '7px 4px' }} />
+              </label>
+            ))}
+            <span style={{ fontSize: 12, fontWeight: 700, color: '#8a8a82' }}>／{v.newActSrcFat.split('／')[1]}</span>
+          </div>
+        ) : (<>
         {/* くらべてどう？（体・心それぞれ） */}
         <div style={{ fontSize: 12, fontWeight: 700, marginTop: 16, color: '#55554e' }}>「{v.newActSrcName}」と同じ時間やったとして、{v.newActIsRecover ? 'からだの回復は？' : 'からだは？'}</div>
         {cmpBtns(v.newActBodyOpts)}
         <div style={{ fontSize: 12, fontWeight: 700, marginTop: 12, color: '#55554e' }}>{v.newActIsRecover ? 'こころの回復は？' : 'こころは？'}</div>
         {cmpBtns(v.newActMindOpts)}
+        </>)}
         <div style={{ background: '#c4f000', borderRadius: 12, padding: '9px 14px', marginTop: 12, textAlign: 'center' }}>
           <span style={{ ...mono, fontSize: 13, fontWeight: 700, color: '#2f3a00' }}>{v.newActIsRecover ? '回復の目安' : '目安'} {v.newActEstText}</span>
         </div>

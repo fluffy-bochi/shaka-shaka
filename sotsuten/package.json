@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:esp32": "node scripts/build-esp32.mjs"
+    "build:esp32": "node scripts/build-esp32.mjs",
+    "flyers": "node tools/flyers.mjs"
   },
   "dependencies": {
     "firebase": "^12.19.0",

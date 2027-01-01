@@ -1,0 +1,4 @@
+結果画面のいぬ（public/crane/dog_0〜3.webp）の作り方
+dog_3（3こ以上）: Figma「クレーンゲーム/結果」の やるきーぬ_のぞき の絵
+dog_0〜2: resultdogs.html の shot() で写して、560x624 の WebP にしたもの（カメラは cam:[0,2.0,9,1.98], fov:16）
+ 0こ sad 1.5秒 / 1こ think 0.8秒 / 2こ shake 0.3秒＋腕を前・口を大きく

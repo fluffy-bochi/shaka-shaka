@@ -417,7 +417,7 @@ export default function Interactive() {
         else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); setNoCoin(false); }
         return;
       }
-      if (tabRef.current === 'crane' && e.key !== 'Escape' && e.key !== 'Backspace') return; // クレーンゲーム（Crane.jsx）が受け取る（戻るだけここ）
+      if (tabRef.current === 'crane') return; // クレーンゲーム（Crane.jsx）が全部受け取る（ESP32 のボタンは window に直接とどくので、ここが先に動いてしまう）
       if (e.key === 'Enter' && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) {
         e.preventDefault(); if (tabRef.current !== 'home') setTab('record'); return; // タイムラインでは決定は何もしない // Enter（やるきーぬのウィンドウの「記録する」）で記録画面を開く
       }
@@ -563,7 +563,7 @@ export default function Interactive() {
   const navIcon = Math.round(Math.max(23, Math.min(56, footH * 0.24)));
   const navLabel = Math.round(Math.max(10, Math.min(22, footH * (pc ? 0.09 : 0.2))));
   const footer = tab === 'crane' ? (
-    <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: navLabel * 1.4, background: '#fff', borderTop: '1px solid #efece3', fontSize: navLabel, fontWeight: 800, color: '#55554e', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
+    <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: navLabel * 1.4, background: '#fffff8', fontSize: navLabel * 1.25, fontWeight: 800, color: '#55554e', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
       {[['🕹️', 'スティック', 'うごかす'], ['🟢', '決定', 'おとす（コイン1枚）']].map(([ic, k, t]) => (
         <span key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap' }}><span style={{ fontSize: '1.3em' }}>{ic}</span><b style={{ color: '#1b1b18' }}>{k}</b>{t}</span>
       ))}

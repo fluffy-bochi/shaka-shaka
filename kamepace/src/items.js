@@ -1,5 +1,5 @@
 /* クレーンゲームまわり（アプリ版 hodohodo_flutter と同じ。この端末に残す）
-   coins: コイン（朝・日中・夜の最初の記録で1まいずつ・クレーンゲーム1回1まい）。coinDays: 日付 → もらった区分 ['asa','day','yoru']
+   coins: コイン（起床後の記録・就寝前の記録・その日最初の手作業の記録で1まいずつ・クレーンゲーム1回1まい）。coinDays: 日付 → もらった区分 ['asa','day','yoru']
    fluffy: 取ったニット絵文字。取ったときから、その絵文字はアプリのどこでも ニットの絵で出る
    wear: 取った服のうち「着せる」にしたもの。毎日いぬがランダムに着がえる（dog3d.js の mountDog）
    got: 取ったもの（着せなかった服も）。景品にはもう出さない
@@ -29,9 +29,10 @@ const today = () => dstr(new Date());
 /* ---- コイン ---- */
 export const coins = () => st.coins || 0;
 export const coinGroup = (slotId) => (slotId === 'asa' ? 'asa' : slotId === 'yoru' ? 'yoru' : 'day'); // 午前・午後は「日中」で1まい
-// 朝・日中・夜の最初の記録で1まい。もらえたら true
-export function earnCoin(date, slotId) {
-  if (date !== today()) return false;
+// 起床後の記録(asa)・就寝前の記録(yoru)・その日最初の手作業の記録(day)で1まい。もらえたら true
+// anyDay: 就寝前の記録（0時すぎでも今夜＝前の日の分としてもらえる）
+export function earnCoin(date, slotId, anyDay = false) {
+  if (!anyDay && date !== today()) return false;
   const g = coinGroup(slotId), l = st.coinDays[date] || [];
   if (l.includes(g)) return false;
   const old = dstr(new Date(Date.now() - 14 * 86400000));

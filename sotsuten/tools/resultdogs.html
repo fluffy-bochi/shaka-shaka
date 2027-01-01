@@ -1,0 +1,28 @@
+<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#9fd"><script type="module">
+/* 結果画面のいぬ（0〜3こ）を、本物の3Dモデルから作る。npm run resultdogs で public/crane/dog_0〜3.webp に書き出す */
+const THREE = await import('/node_modules/three/build/three.module.js');
+const { loadModel, eyeFixer } = await import('/src/dog3d.js');
+const { gltf, SkeletonUtils } = await loadModel();
+window.shot = async ({ w = 560, h = 620, clip = 'idle', t = 0, yaw = 0, bones = {}, cam = [0, 1.55, 9, 1.35], fov = 17, pads = true }) => {
+  const re = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); re.setSize(w, h);
+  const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1.5, 3, 4); sc.add(sun);
+  const m = SkeletonUtils.clone(gltf.scene); sc.add(m); m.traverse((o) => { if (o.isMesh) o.frustumCulled = false; }); m.rotation.y = yaw;
+  const mix = new THREE.AnimationMixer(m), fix = eyeFixer(m, gltf); mix.clipAction(gltf.animations.find((c) => c.name === clip)).play(); mix.update(t); fix();
+  const B = {}; m.traverse((o) => { if (o.isBone) B[o.name.replace(/[.\s]/g, '')] = o; });
+  m.updateMatrixWorld(true); const q = new THREE.Quaternion(), pq = new THREE.Quaternion(), mq = new THREE.Quaternion(); m.getWorldQuaternion(mq);
+  for (const [n, o] of Object.entries(bones)) { const b = B[n]; if (!b) { console.warn(n); continue; }
+    if (o.r) { b.parent.getWorldQuaternion(pq); pq.premultiply(mq.clone().invert()); q.setFromEuler(new THREE.Euler(...o.r)); b.quaternion.premultiply(pq.clone().invert().multiply(q).multiply(pq)); }
+    if (o.p) b.position.add(new THREE.Vector3(...o.p)); if (o.s) b.scale.multiply(new THREE.Vector3(...o.s)); b.updateMatrixWorld(true); }
+  if (pads) { // 肉球（手の先の正面がわに、ピンクの小さい玉をつける）
+    const pm = new THREE.MeshStandardMaterial({ color: 0xf2a3aa, roughness: 0.8 }), v = new THREE.Vector3();
+    for (const S of ['L', 'R']) { const pts = [];
+      m.traverse((o) => { if (!o.isSkinnedMesh) return; const g = o.geometry.attributes, bi = o.skeleton.bones.findIndex((b) => b.name.replace(/[.\s]/g, '') === 'arm' + S);
+        for (let i = 0; i < g.position.count; i++) { let w = 0; for (let k = 0; k < 4; k++) if (g.skinIndex.getComponent(i, k) === bi) w += g.skinWeight.getComponent(i, k); if (w > 0.6) { v.fromBufferAttribute(g.position, i); o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld); pts.push(v.clone()); } } });
+      const root = B['arm' + S].getWorldPosition(new THREE.Vector3()); pts.sort((a, b) => b.distanceTo(root) - a.distanceTo(root));
+      const tip = pts.slice(0, pts.length * 0.35), ce = tip.reduce((a, b) => a.add(b), new THREE.Vector3()).divideScalar(tip.length), zf = Math.max(...tip.map((p) => p.z));
+      for (const [x, y, r] of [[0, -0.035, 0.062], [-0.075, 0.04, 0.03], [0, 0.07, 0.03], [0.075, 0.04, 0.03]]) { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), pm); s.scale.set(1.15, 0.9, 0.4); s.position.set(ce.x + x, ce.y + y + 0.02, zf - 0.02 - (r < 0.05 ? 0.02 : 0)); sc.add(s); } } }
+  const c = new THREE.PerspectiveCamera(fov, w / h, 0.1, 50); c.position.set(cam[0], cam[1], cam[2]); c.lookAt(0, cam[3], 0);
+  re.render(sc, c); const u = re.domElement.toDataURL('image/png'); re.dispose(); re.forceContextLoss(); return u;
+};
+window.__dur = Object.fromEntries(gltf.animations.map((c) => [c.name, c.duration])); window.__ready = true;
+</script></body>

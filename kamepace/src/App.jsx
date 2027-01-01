@@ -524,6 +524,42 @@ export default class App extends React.Component {
   // 時刻は「今日（1日の区切りは就寝 or 朝5時）」の 00:00 起点。0時を過ぎても就寝前なら 24:30 のように 24 以上
   hmToTs(hm) { return hmToTsOn(todayStr(), hm); }
   tsToHm(ts) { return tsToHmOn(todayStr(), ts); }
+  /* 所要時間モードの「全体」: 何時から何時まで（何もしなければ、記録のときに並ぶ時刻をそのまま見せる）。
+     durRange を入れたら、その時間の中で配分して開始から順にならべる */
+  durDefaultFrom(totalMin) {
+    const st = this.state;
+    const isEdit = st.confirmOrigin === 'edit' && Array.isArray(st.editIdxs);
+    const editSet = isEdit ? new Set(st.editIdxs) : null;
+    const baseEntries = editSet ? st.entries.filter((_, i) => !editSet.has(i)) : st.entries;
+    const slotId = st.slotId || this.slotNow();
+    const slot = this.slotDef(slotId);
+    let recDate = st.recordDate || this.homeDateStr();
+    if (isEdit && st.editIdxs.length) { const oe = st.entries[st.editIdxs[0]]; if (oe && oe.date) recDate = oe.date; }
+    const isToday = recDate === todayStr();
+    const nowMin = Math.floor(Date.now() / 60000) * 60000;
+    const nowSlot = this.slotNow();
+    const anchorSlotOk = st.anchorEnd ? this.slotOf({ from: st.anchorEnd }) === slotId : nowSlot === slotId;
+    const anchor = (!isEdit && isToday && !st.anchorEnd && anchorSlotOk) ? st.confirmAnchor : null;
+    const endAnchor = (!isEdit && isToday && anchorSlotOk)
+      ? (st.anchorEnd ? hmToTsOn(recDate, st.anchorEnd) : (anchor === 'end' || (!anchor && slotId === nowSlot) ? nowMin : null)) : null;
+    if (isEdit) {
+      const editOrig = st.editIdxs.map(i => st.entries[i]).filter(e => e && e.from).sort((a, b) => a.from.localeCompare(b.from))[0];
+      const editSlots = st.editIdxs.map(i => st.entries[i]).filter(Boolean).map(e => this.slotOf(e));
+      if (editOrig && editSlots.includes(slotId)) return editOrig.from;
+    }
+    if (anchor === 'start') return this.tsToHm(nowMin);
+    if (endAnchor != null) return this.tsToHm(endAnchor - totalMin * 60000);
+    const off = baseEntries.filter(e => e.date === recDate && !e.exp && !e.planned && this.slotOf(e) === slotId).reduce((a, e) => a + entryMin(e), 0);
+    return this.slotHm(slot, off);
+  }
+  durSpan(r) { let d = Math.round((this.hmToTs(r.to) - this.hmToTs(r.from)) / 60000); if (d <= 0) d += 1440; return Math.max(1, d); }
+  setDurRange = (k, hm) => {
+    if (!hm) return;
+    const st = this.state;
+    const cur = st.durRange || (() => { const t = st.searchTotalMin || ((st.searchCart || []).length * 30) || 30; const f = this.durDefaultFrom(t); return { from: f, to: this.addHm(f, t) }; })();
+    const r = { ...cur, [k]: hm };
+    this.set({ durRange: r, searchTotalMin: this.durSpan(r) });
+  };
   timeSpanMin() { const s = this.hmToTs(this.state.startTime), t = this.hmToTs(this.state.endTime); const d = Math.round((t - s) / 60000); return d < 1 ? 1 : d; }
 
   /* ================= categories / plans / search pools ================= */
@@ -1167,7 +1203,7 @@ export default class App extends React.Component {
   };
   clearKeyword = (i) => { const k = [...this.state.keywords]; if (k.length > 1) k.splice(i, 1); else k[0] = ''; this.set({ keywords: k }); };
   runSearch = () => { if (!this.state.keywords.some(k => (k || '').trim())) return; this.set({ searchStep: 'results', resolvedIdx: [] }); };
-  goSearchConfirm = () => { if (this.state.searchCart.length) this.set({ searchStep: 'confirm', confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'search' }); };
+  goSearchConfirm = () => { if (this.state.searchCart.length) this.set({ searchStep: 'confirm', durRange: null, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'search' }); };
   /* 時刻モード: 各行動は独立した時間範囲 ranges:[{from,to}] を1つ以上持つ。順不同・重複OK・全体長は個別で変わらない */
   rangeMin(r) { let d = Math.round((this.hmToTs(r.to) - this.hmToTs(r.from)) / 60000); if (d <= 0) d += 1440; return Math.max(1, d); }
   setConfirmMode = (mode) => {
@@ -1280,6 +1316,15 @@ export default class App extends React.Component {
     if (timeMode && this.state.startTime && !this.state.framePlan) patch.endTime = this.addHm(this.state.startTime, total);
     this.set(patch);
   };
+  /* コピー元の 体・心（コピー元の基準の時間あたり） */
+  srcFatText(c) { if (!c) return ''; const sg = c.recover ? '−' : '+'; return `体${sg}${c.srcB} 心${sg}${c.srcM}／${this.fmtMin(c.dm)}`; }
+  /* 目安: 数字で入れたときは基準の時間あたり、くらべたときは1時間あたり */
+  fatEstText(c) {
+    if (!c) return '';
+    const sg = c.recover ? '−' : '+';
+    if (c.manual) { const b = Math.round(c.body * c.dm / 60), m = Math.round(c.mind * c.dm / 60); return `${sg}${b + m}／${this.fmtMin(c.dm)}（体${b} 心${m}）`; }
+    return `${sg}${c.body + c.mind}/h（体${c.body} 心${c.mind}）`;
+  }
   /* 検索で見つからないとき: 「にているものをコピーして作る」と同じUI＋大カテゴリ選択で作る */
   newActSrcList() {
     // コピー元候補は「全カテゴリの行動」から選べる（他のカテゴリの似た行動も参照できる）。
@@ -1297,7 +1342,7 @@ export default class App extends React.Component {
     this.set({
       newActOpen: true, newActKwIndex: kwIndex, newActName: name,
       newActCatId: catId, newActGlyph: 'std',
-      newActSrcId: src ? src.id : null, newActBodyIdx: 2, newActMindIdx: 2,
+      newActSrcId: src ? src.id : null, newActBodyIdx: 2, newActMindIdx: 2, newActManual: null,
     });
   };
   closeNewAct = () => this.set({ newActOpen: false });
@@ -1319,8 +1364,17 @@ export default class App extends React.Component {
     let body = Math.round(sb * bm);
     let mind = Math.round(sm * mm);
     if (body + mind < 1) { if (sm >= sb) mind = 1; else body = 1; }
+    const dm = src.defMin || 30;
+    const srcB = Math.round(sb * dm / 60), srcM = Math.round(sm * dm / 60);
+    const man = this.state.newActManual;
+    if (man) {
+      // 数字で入れたとき: コピー元の基準の時間あたりの値 → 1時間あたりにする
+      const mb = Math.max(0, Math.round(Number(man.b) || 0)), mmv = Math.max(0, Math.round(Number(man.m) || 0));
+      body = mb * 60 / dm; mind = mmv * 60 / dm;
+      if (mb + mmv < 1) mind = 60 / dm;
+    }
     const recover = src.fh < 0;
-    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover };
+    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover, dm, srcB, srcM, manual: !!man };
   }
   createNewAct = () => {
     const cat = this.allCats().find(c => c.id === this.state.newActCatId);
@@ -1354,7 +1408,9 @@ export default class App extends React.Component {
   /* キーボード入力: 合計分を直接指定 */
   setTotalMin = (m) => {
     const v = Math.max(1, Math.round(Number(m) || 0) || 1);
-    this.set({ searchTotalMin: v });
+    // 全体の時間を決めているときは、終わりはそのままで始まりを動かす
+    const r = this.state.durRange;
+    this.set(r ? { searchTotalMin: v, durRange: { from: this.addHm(r.to, -v), to: r.to } } : { searchTotalMin: v });
   };
   /* キーボード入力: 行の分を直接指定（他の行の分は維持し、合計を作り直す） */
   setRowMin = (idx, m) => {
@@ -1494,6 +1550,7 @@ export default class App extends React.Component {
   }
 
   commitSearch = () => {
+    this._frameTemplates = null;
     const items = this.state.searchCart;
     // 編集モード: 元の記録を取り除いたうえで置き換える
     const isEdit = this.state.confirmOrigin === 'edit' && Array.isArray(this.state.editIdxs);
@@ -1501,9 +1558,11 @@ export default class App extends React.Component {
     let baseEntries = editSet ? this.state.entries.filter((_, i) => !editSet.has(i)) : this.state.entries;
     // 枠（カレンダー取り込みの予定）に記録するときは、同じ予定名の「空枠(needsSetup)」を必ず除く。
     // editIdxs は配列インデックスなので同期等でズレることがあり、それでも空枠が残らないようにする
+    // 入れる枠: 開いた枠（editIdxs）。同じ名前のほかの日・ほかの時間の枠は消さない（くり返しの予定が消えないように）
+    const frameOrig = this.state.framePlan ? (() => { const e0 = (this.state.editIdxs || []).map(i => this.state.entries[i]).find(e => e && e.needsSetup); return e0 || null; })() : null;
     if (this.state.framePlan) {
       const fp = this.state.framePlan;
-      baseEntries = baseEntries.filter(e => !(e.needsSetup && !e.delta && e.plan === fp));
+      baseEntries = baseEntries.filter(e => !(e.needsSetup && !e.delta && e.plan === fp && (!frameOrig || (e.date === frameOrig.date && e.from === frameOrig.from))));
     }
     if (!items.length) {
       if (isEdit) this.trashOriginal(); // カートを空にして確定 = ゴミ箱へ
@@ -1526,9 +1585,11 @@ export default class App extends React.Component {
     const isFuture = recDate > todayStr(); // 明日以降の記録は予定あつかい（その日になるまで降らせない）
     // 所要時間モードの各行の分（比率×合計）。枠（取り込み予定）がある時は合計＝全体の時間(startTime→endTime)。
     const frameFill = this.state.framePlan && this.state.startTime && this.state.endTime;
+    // 所要時間モードで「全体」の時間を自分で決めたとき: その中で配分して、開始から順にならべる
+    const rangeFill = !timeMode && !frameFill && this.state.durRange ? this.state.durRange : null;
     let frameCursor = 0; // 枠内での経過分（所要時間モードで枠の開始から連続配置）
     const fr = (this.state.searchFracs && this.state.searchFracs.length === n) ? this.state.searchFracs : Array(n).fill(1 / n);
-    const durTotal = frameFill ? this.timeSpanMin() : (this.state.searchTotalMin || (n * 30));
+    const durTotal = frameFill ? this.timeSpanMin() : rangeFill ? this.durSpan(rangeFill) : (this.state.searchTotalMin || (n * 30));
     const durMins = fr.map(f => Math.max(1, Math.round(f * durTotal)));
     if (durMins.length) { const d = durTotal - durMins.reduce((a, b) => a + b, 0); durMins[n - 1] = Math.max(1, durMins[n - 1] + d); }
     // 記録した時＝終わった時: 所要時間モードの記録は、終わりの時刻から逆にならべる。
@@ -1594,11 +1655,12 @@ export default class App extends React.Component {
           });
           learnMin[i] = sum;
         }
-      } else if (frameFill) {
-        // 枠（取り込み予定）: 全体の時刻(startTime→endTime)の中に、開始から連続して割り当てる
+      } else if (frameFill || rangeFill) {
+        // 枠（取り込み予定）・自分で決めた全体の時間: 全体の時刻の中に、開始から連続して割り当てる
         const min = durMins[i];
-        const fromHm = this.addHm(this.state.startTime, frameCursor);
-        const toHm = this.addHm(this.state.startTime, frameCursor + min);
+        const base = rangeFill ? rangeFill.from : this.state.startTime;
+        const fromHm = this.addHm(base, frameCursor);
+        const toHm = this.addHm(base, frameCursor + min);
         const planned = isFuture || hmToTsOn(recDate, toHm) > now;
         newEntries.push(mkEntry(t, min, fromHm, toHm, planned, taskKey));
         frameCursor += min; learnMin[i] = min;
@@ -1644,6 +1706,25 @@ export default class App extends React.Component {
     const recNote = (this.state.recNote || '').trim();
     const recTitle = (this.state.recTitle || '').trim();
     newEntries.forEach((e, k) => { e.gid = gid; if (k === 0 && recNote) e.note = recNote; else delete e.note; if (k === 0 && recTitle) e.postTitle = recTitle; else delete e.postTitle; });
+    // 枠に入れた行動は、もとの予定の id（srcId）を引きつぐ: つぎにカレンダーを読んだとき「消えた予定」とまちがえて、また枠を入れないように
+    // 枠に入れたあとで編集したときも、予定の id を引きつぐ
+    const calSrc = (frameOrig && frameOrig.srcId) || (isEdit ? (((this.state.editIdxs || []).map(i => this.state.entries[i]).find(e => e && /^(cal:|sched:|devcal:)/.test(String(e.srcId || ''))) || {}).srcId || '').split('#')[0] : '');
+    if (calSrc) newEntries.forEach((e, k) => { if (!e.srcId) e.srcId = k === 0 ? calSrc : calSrc + '#' + k; });
+    // 「同じ名前の予定には、この行動を自動で入れる」: テンプレにして、まだ空いている同じ名前の枠にも入れる
+    let autoFillN = 0;
+    if (framePlan && !this.state.frameAuto) {
+      const tk = normTitle(framePlan), cur = (this.state.templates || {})[tk];
+      if (cur && cur.auto) this._frameTemplates = { ...this.state.templates, [tk]: { ...cur, auto: false } }; // チェックを外したら自動はやめる
+    }
+    if (framePlan && this.state.frameAuto) {
+      const tk = normTitle(framePlan);
+      const tasks = items.map((t, i) => ({ name: t.name, glyph: t.glyph, min: durMins[i] || learnMin[i] || 30, fat: this.effFat(t, durMins[i] || learnMin[i] || 30) }));
+      const templates = { ...(this.state.templates || {}) };
+      templates[tk] = { ...(templates[tk] || {}), act: guessAct(framePlan) || '', delta: tasks.reduce((a, t) => a + t.fat, 0), tasks, auto: true };
+      this._frameTemplates = templates;
+      const filled = this.fillFramesWithTemplate(baseEntries, framePlan, templates[tk]);
+      autoFillN = filled.n; baseEntries = filled.entries;
+    }
     // 編集: タスクの記録とのつながり（taskrec の srcId・まとめたタスク）を引き継ぐ。切れるとタスクが未完了に戻ってしまう
     if (isEdit && newEntries.length) {
       const origs = (this.state.editIdxs || []).map(i => this.state.entries[i]).filter(Boolean);
@@ -1668,7 +1749,7 @@ export default class App extends React.Component {
     if (sym.extraEntries.length) newEntries.push(...sym.extraEntries);
     const entries = sortEntries([...baseEntries, ...newEntries]);
     const anyImmediate = newEntries.some(r => !r.planned);
-    const toastMsg = isEdit ? 'へんこうしました' : (anyImmediate ? 'きろくしました' : '予定を追加した（時間どおりに記録）');
+    const toastMsg = (isEdit ? 'へんこうしました' : (anyImmediate ? 'きろくしました' : '予定を追加した（時間どおりに記録）')) + (autoFillN ? '（同じ名前の予定' + autoFillN + '件にも入れました）' : '');
     // マイナス（回復）の記録は山から引かず、そのぶんの絵文字をシャカで降らせて衝突で消す。
     // 降らせた回復には記録ごとの印（nk）をつけ、編集したときに、その記録で消したぶんを戻せるようにする
     const negGlyphs = [];
@@ -1690,25 +1771,23 @@ export default class App extends React.Component {
     const fromRun = this.state.confirmOrigin === 'run';
     // 2026-12-01: ほかの端末にも「終わった」を送る（送っていなかったので、ほかの端末で実行中のまま残っていた）
     if (fromRun) { try { localStorage.removeItem('kame_run'); } catch (e) { /* ignore */ } this.pushRun(null); }
-    // 実行中にもう降らせたぶんは二重に降らせない（プラスは上から降らせない・回復はそのぶん減らす）。
-    // 記録で時間を短くして回復が減ったら、降らせすぎて消したぶんを戻す
+    // 2026-12-29: 実行中に降らせたぶんは一回リセットして、記録したぶんを新しく降らせる（アプリ版と同じ）。
+    // 回復でぶつけて消したぶん（negHit）は山にもどし、まだ落ちている途中の実行中の回復は消す
     let runRestore = 0;
     const rd = fromRun ? this.state.run : null;
     if (rd && rd.drip) {
-      const vals = Object.values(rd.drip);
-      let p0 = vals.reduce((a, v) => a + (v > 0 ? v : 0), 0);
-      const n0 = vals.reduce((a, v) => a + (v < 0 ? -v : 0), 0);
-      newEntries.forEach(e => { if (!e.planned && e.delta > 0 && p0 > 0) { const k = Math.min(e.delta, p0); e._newSkip = k; p0 -= k; } });
-      const negTotal = negGlyphs.length;
-      negGlyphs.splice(0, Math.min(n0, negTotal));
-      if (n0 > negTotal) runRestore = Math.min(rd.negHit || 0, n0 - negTotal);
-      // まだ降っていない・落ちている途中の回復は、記録した回復としてそのまま消せるようにする（記録の印 nk に付けかえ）
-      const nk0 = (newEntries.find(e => e.nk) || {}).nk || null;
-      this._pendingNeg = (this._pendingNeg || []).map(x => (x && typeof x === 'object' && x.run === rd.startAt ? { g: x.g, nk: nk0 } : x));
-      (this.negBodies || []).forEach(n => { if (n.run === rd.startAt) { n.run = null; n.nk = nk0; } });
-      if (nk0) collected = collected.map(c => { if (c.run !== rd.startAt) return c; const { run, ...rest } = c; return { ...rest, nk: nk0 }; }); // eslint-disable-line no-unused-vars
+      runRestore = rd.negHit || 0;
+      this._pendingNeg = (this._pendingNeg || []).filter(x => !(x && typeof x === 'object' && x.run === rd.startAt));
+      (this.negBodies || []).forEach(n => {
+        if (n.run !== rd.startAt || n.consumed) return;
+        n.consumed = true;
+        try { if (this.engine) Matter.World.remove(this.engine.world, n.body); } catch (e) { /* noop */ }
+        if (n.el) n.el.remove();
+      });
+      this.negBodies = (this.negBodies || []).filter(n => !n.consumed);
+      collected = collected.filter(c => c.run !== rd.startAt);
     }
-    if (!isEdit && isToday && earnCoin(recDate, slotId)) this.coinToast(); // 朝・日中・夜の最初の記録でコイン1まい（アプリ版と同じ）
+    if (!isEdit && isToday && earnCoin(recDate, 'day')) this.coinToast(); // その日最初の手作業の記録でコイン1まい（時間帯は関係なし。アプリ版と同じ）
     this.setState({
       run: fromRun ? null : this.state.run,
       // リストで記録したらリストは空に。実行画面から記録したときは、実行した行動だけリストのカードから外す（実行していない行動は残す）
@@ -1716,6 +1795,7 @@ export default class App extends React.Component {
         : (this.state.confirmOrigin === 'run' && this.state.run && this.state.run.fromList)
           ? (() => { const done = new Set(this.state.run.doneUids || []), items = this.state.pickList.items.filter(x => !done.has(x.uid)); return { ...this.state.pickList, items, ...(items.length ? null : { name: '', tplKey: null }) }; })()
           : this.state.pickList,
+      ...(this._frameTemplates ? { templates: this._frameTemplates } : null), frameAuto: false,
       entries, lastMins, tapLine: isEdit ? this.state.tapLine : null, lastRec: isEdit ? this.state.lastRec : { ts: Date.now(), rec: newEntries.length > 0 && newEntries.every(e => (e.delta || 0) < 0) }, screen: anyImmediate ? 'shaka' : 'home', dayOffset: 0, searchStep: null, searchCart: [], keywords: [''], resolvedIdx: [], cart: {}, catId: null, confirmMode: 'duration', editIdxs: null, confirmOrigin: 'search', framePlan: null, recordDate: null, anchorEnd: null, confirmAnchor: null, recNote: '', recTitle: '', editGid: null,
       toast: sym.buffAdded ? '記録＋「' + sym.buffAdded + '」を今の調子に追加' : toastMsg,
       activeBuffs: sym.activeBuffs,
@@ -2504,7 +2584,7 @@ export default class App extends React.Component {
   openActAdd = () => {
     // コピー元の初期選択は全カテゴリの先頭（空カテゴリでも選べる）
     const first = this.newActSrcList()[0];
-    this.set({ actAddOpen: true, actSrcId: first ? first.id : null, actName: '', actGlyph: 'std', actBodyIdx: 2, actMindIdx: 2 });
+    this.set({ actAddOpen: true, actSrcId: first ? first.id : null, actName: '', actGlyph: 'std', actBodyIdx: 2, actMindIdx: 2, actManual: null });
   };
   closeActAdd = () => this.set({ actAddOpen: false });
   pickActSrc = (id) => this.set({ actSrcId: id });
@@ -2521,8 +2601,17 @@ export default class App extends React.Component {
     let body = Math.round(sb * bm);
     let mind = Math.round(sm * mm);
     if (body + mind < 1) { if (sm >= sb) mind = 1; else body = 1; }
+    const dm = src.defMin || 30;
+    const srcB = Math.round(sb * dm / 60), srcM = Math.round(sm * dm / 60);
+    const man = this.state.actManual;
+    if (man) {
+      // 数字で入れたとき: コピー元の基準の時間あたりの値 → 1時間あたりにする
+      const mb = Math.max(0, Math.round(Number(man.b) || 0)), mmv = Math.max(0, Math.round(Number(man.m) || 0));
+      body = mb * 60 / dm; mind = mmv * 60 / dm;
+      if (mb + mmv < 1) mind = 60 / dm;
+    }
     const recover = src.fh < 0;
-    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover };
+    return { src, body, mind, fh: (recover ? -1 : 1) * (body + mind), recover, dm, srcB, srcM, manual: !!man };
   }
   addAction = () => {
     const cat = this.allCats().find(c => c.id === this.state.catId);
@@ -2626,7 +2715,7 @@ export default class App extends React.Component {
     const name = (pl.name || '').trim();
     const cart = this.cartFromList(pl.items, name);
     const total = cart.reduce((a, c) => a + (c.defMin || 30), 0) || 30;
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: cart, searchTotalMin: total, searchFracs: cart.map(c => (c.defMin || 30) / total), confirmMode: 'duration', cart: {}, confirmOrigin: 'list', confirmAnchor: anchor === 'start' || anchor === 'end' ? anchor : null });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cart, searchTotalMin: total, searchFracs: cart.map(c => (c.defMin || 30) / total), confirmMode: 'duration', cart: {}, confirmOrigin: 'list', confirmAnchor: anchor === 'start' || anchor === 'end' ? anchor : null });
   };
   /* ================= タスク実行（START） =================
      run = { items: リストの行と同じ形, cur: いまの行, segs: [{ uid, a, b }]（行ごとの実行区間・b=null は実行中）, name, fromList }。
@@ -2827,9 +2916,9 @@ export default class App extends React.Component {
     this.setRun({ ...r, segs, doneUids: done.map(li => li.uid) });
     // 確認画面は所要時間モードで、終わり（記録を押した時刻）にそろえる。分を変えても終わりは変わらない
     const cartD = cart.map(({ ranges, ...c }) => c); // eslint-disable-line no-unused-vars
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: cartD, searchTotalMin: total, searchFracs: cartD.map(c => c.defMin / total), confirmMode: 'duration', startTime: hmOf(Math.min(start, end - 60000)), endTime: hmOf(end), anchorEnd: hmOf(end), cart: {}, confirmOrigin: 'run', framePlan: null, recordDate: null });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cartD, searchTotalMin: total, searchFracs: cartD.map(c => c.defMin / total), confirmMode: 'duration', startTime: hmOf(Math.min(start, end - 60000)), endTime: hmOf(end), anchorEnd: hmOf(end), cart: {}, confirmOrigin: 'run', framePlan: null, recordDate: null });
   };
-  goRun = () => { if (this.state.run) this.set({ screen: 'run', runAdd: false }); };
+  goRun = () => { if (!this.state.run) return; this._runFrom = this.state.screen === 'shaka' ? 'shaka' : 'home'; this.set({ screen: 'run', runAdd: false }); }; // _runFrom: 「小さくする」でもどる画面
   /* 実行中のタスクのタブ: チェックしたタスクは、いま実行中の行動の記録にまとめる（タスクの行動として別に記録しない＝がんばりを二重にしない）。
      もう一度押すと取り消し。記録すると、その行動の記録にタスク名（コメント）と taskIds が付く */
   runTaskToggle = (srcId) => {
@@ -2878,9 +2967,10 @@ export default class App extends React.Component {
     return { work: p.work || saved.work || 25, rest: p.rest || saved.rest || 5, long: p.long || saved.long || 15, every: p.every || saved.every || 4 };
   }
   pomoMs(r, now) { const at = (r.pomo && r.pomo.at) || 0; return r.segs.reduce((a, x) => a + Math.max(0, (x.b == null ? now : x.b) - Math.max(x.a, at)), 0); }
-  // phase に合う行を、いまの行の次から順にさがす（なければ -1）
+  // phase に合う行: 前の作業（休憩）で選んでいた行動 → さっきまで実行していた行動 → いまの行の次から順（なければ -1）
   pomoRow(r, phase) {
-    const n = r.items.length;
+    const n = r.items.length, pick = ((r.pomo || {}).pick || {})[phase];
+    for (const uid of [pick, ...r.segs.map(s => s.uid).reverse()]) { const i = r.items.findIndex(x => x.uid === uid); if (i >= 0 && this.pomoKind(r.items[i]) === phase) return i; }
     for (let k = 0; k < n; k++) { const i = (r.cur + k) % n; if (this.pomoKind(r.items[i]) === phase) return i; }
     return -1;
   }
@@ -2912,6 +3002,7 @@ export default class App extends React.Component {
     const r = this.state.run; if (!r || !r.pomo || !r.pomo.on) return;
     const now = Date.now(), phase = r.pomo.phase === 'work' ? 'rest' : 'work';
     const p = { ...r.pomo, phase, at: now, n: (r.pomo.n || 1) + (phase === 'work' ? 1 : 0) };
+    if (this.pomoKind(r.items[r.cur]) === r.pomo.phase) p.pick = { ...(r.pomo.pick || {}), [r.pomo.phase]: r.items[r.cur].uid }; // いま選んでいる行動を覚えて、次に戻ってきたときに選ぶ
     const i = this.pomoRow(r, phase);
     if (i >= 0) { this.setRun({ ...this.runSwitched(r, i, now), pomo: p }); return; }
     this.setRun({ ...r, segs: this.runClose(r, now), pomo: p });
@@ -2957,15 +3048,24 @@ export default class App extends React.Component {
     const h = hits[0];
     this.set({ runAlarm: { kind: h[1], title: h[2], msg: h[3], next: (h[1] === 'cur' && r.cur < r.items.length - 1) || h[1] === 'pomo', nextLabel: h[1] === 'pomo' ? (po.phase === 'work' ? '休憩へ' : '作業へ') : '' } });
     try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) { /* ignore */ }
-    this.beep();
+    this.beep(po ? po.phase === 'rest' : !!cur && this.pomoKind(cur) === 'rest');
   }
   closeRunAlarm = () => this.set({ runAlarm: null });
   runAlarmNext = () => { const r = this.state.run, k = this.state.runAlarm && this.state.runAlarm.kind; this.set({ runAlarm: null }); if (k === 'pomo') { this.pomoNext(); return; } if (r) this.runSelect(r.cur + 1); };
   // 音: ユーザー操作（START・▶）のときに AudioContext を作っておき、鳴らすときに使う（iOSは操作中にしか音を出せない）
-  unlockBeep() { try { if (!this._beepCtx) { const C = window.AudioContext || window.webkitAudioContext; if (C) this._beepCtx = new C(); } if (this._beepCtx && this._beepCtx.state === 'suspended') this._beepCtx.resume(); } catch (e) { /* ignore */ } }
-  beep() {
+  unlockBeep() { try { if (!this._beepCtx) { const C = window.AudioContext || window.webkitAudioContext; if (C) this._beepCtx = new C(); } if (this._beepCtx && this._beepCtx.state === 'suspended') this._beepCtx.resume(); this.loadEndSounds(); } catch (e) { /* ignore */ } }
+  // 終わりの音（アプリ版と同じ・効果音ラボの「ゲージ回復3」「成功音」）: 回復の行動（ポモドーロの休憩）の終わりは recover、それ以外は success
+  loadEndSounds() {
+    const c = this._beepCtx; if (!c || this._endBuf) return;
+    this._endBuf = {};
+    ['recover', 'success'].forEach(k => fetch('/sound/end_' + k + '.mp3').then(r => r.arrayBuffer()).then(ab => new Promise((ok, ng) => c.decodeAudioData(ab, ok, ng))).then(b => { this._endBuf[k] = b; }).catch(() => {}));
+  }
+  beep(rest) {
     const c = this._beepCtx; if (!c) return;
     try {
+      const b = (this._endBuf || {})[rest ? 'recover' : 'success'];
+      if (b) { const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(); return; }
+      // 読みこめていないときは、前からの「ピピピ」
       [0, 0.35, 0.7].forEach(t0 => {
         const o = c.createOscillator(), g = c.createGain();
         o.type = 'sine'; o.frequency.value = 880; o.connect(g); g.connect(c.destination);
@@ -2977,6 +3077,14 @@ export default class App extends React.Component {
   /* 実行画面のリストの「＋」: 行動選択画面へ（「リスト＋」で実行中のリストに足す） */
   goRunAdd = () => { this._pickMem = { ...(this._pickMem || {}), page: 1 }; this.set({ screen: 'record', runAdd: true, searchStep: null, catId: null }); }; // リストのカードを開いた状態で
   /* 実行画面に出す値 */
+  /* シャカの時計の下に出す、実行中の行動の名前（出さないときは null） */
+  _runNow(st) {
+    const r = st.run; if (!r || !this.isShakaView(st) || st.dayOffset !== 0 || st.wakeFlow || st.bedFlow) return null;
+    const cur = (r.items || [])[r.cur] || (r.items || [])[0], first = cur && (r.segs || []).find(s => s.uid === cur.uid);
+    if (!first) return null;
+    if (st.predictOpen && st.predictT && (st.predictT < first.a || st.predictT > Date.now() + 60000)) return null;
+    return cur.name;
+  }
   runVals() {
     const st = this.state, r = st.run, now = Date.now();
     const cur = r.items[r.cur] || r.items[0];
@@ -3050,7 +3158,7 @@ export default class App extends React.Component {
     const totalMin = plan.tasks.reduce((a, t) => a + (t.min || 0), 0) || plan.tasks.length * 30;
     const cart = plan.tasks.map((t, i) => { const fh = t.min ? (t.fat * 60 / t.min) : t.fat; return { id: 'scp' + Date.now() + i, name: t.name, glyph: t.glyph, fh, kw: [plan.name, t.name], picks: [], plan: plan.name }; });
     const fracs = plan.tasks.map(t => (t.min || 30) / totalMin);
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: cart, searchTotalMin: totalMin, searchFracs: fracs, confirmMode: 'duration', planDetailId: null, planAddOpen: false, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'plan' });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: cart, searchTotalMin: totalMin, searchFracs: fracs, confirmMode: 'duration', planDetailId: null, planAddOpen: false, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'plan' });
   }
   openPlan = (id) => { const p = this.planById(id); if (p) this.planToConfirm(p); };
   closePlan = () => this.set({ planDetailId: null });
@@ -3111,7 +3219,7 @@ export default class App extends React.Component {
     const allMins = merged.map(c => c.defMin || 30);
     const allTotal = allMins.reduce((a, b) => a + b, 0) || 30;
     const allFracs = allMins.map(m => m / allTotal);
-    this.set({ screen: 'record', searchStep: 'confirm', searchCart: merged, searchTotalMin: allTotal, searchFracs: allFracs, cart: {}, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'cat' });
+    this.set({ screen: 'record', searchStep: 'confirm', durRange: null, searchCart: merged, searchTotalMin: allTotal, searchFracs: allFracs, cart: {}, confirmOrigin: this.state.confirmOrigin === 'edit' ? 'edit' : 'cat' });
   };
   toggleTemplateToast = () => {
     this.set({ toast: 'テンプレに保存しました' });
@@ -3152,7 +3260,7 @@ export default class App extends React.Component {
     const noteE = idxs.map(i => entries[i]).find(e => e && e.note);
     this.set({
       screen: 'record', slotId: this.slotOf(first),
-      searchStep: 'confirm', confirmOrigin: 'edit', editIdxs: idxs, framePlan: planName || null,
+      searchStep: 'confirm', durRange: null, confirmOrigin: 'edit', editIdxs: idxs, framePlan: planName || null,
       editGid: (first && first.gid) || null, recNote: noteE ? noteE.note : '', recTitle: (idxs.map(i => entries[i]).find(e => e && e.postTitle) || {}).postTitle || '',
       searchCart: items, searchTotalMin: total, searchFracs: mins.map(m => m / total),
       confirmMode: anyPlanned ? 'time' : 'duration',
@@ -3581,6 +3689,7 @@ export default class App extends React.Component {
       screen: 'record', slotId: this.slotOf(e),
       searchStep: null, catId: null, cart: {},
       confirmOrigin: 'edit', editIdxs: [idx], framePlan: e.plan || e.title,
+      frameAuto: !!(getTemplate(this.state.templates, e.plan || e.title) || {}).auto,
       confirmMode: 'time', startTime: e.from || '', endTime: e.to || '',
       keywords: [''], searchCart: [], resolvedIdx: [], moreKw: null, intensityId: null,
       slotMenuOpen: false, degreeItem: null, planDetailId: null, planAddOpen: false,
@@ -3683,7 +3792,7 @@ export default class App extends React.Component {
       this.save();
       return;
     }
-    if (earnCoin(today, 'yoru')) this.coinToast(); // 就寝前の記録＝夜のコイン
+    if (earnCoin(today, 'yoru', true)) this.coinToast(); // 就寝前の記録＝夜のコイン（0時すぎでも。前の日をあとから入れたときは上で return）
     const cal = this.calibNight(today, d.fat, !!d.seen);
     const bedLog = [...(this.state.bedLog || []).filter(b => b.date !== today), { date: today, ts: now.getTime(), hm, cond: d.cond, mood: d.mood, fatigue: d.fat, note: (d.note || '').trim(), pred: cal.predicted, seen: !!d.seen, ...(d.keep ? { keep: true } : {}) }];
     this.applyFatigue(d.fat, '就寝時の疲労', { bedLog, bedFlow: true, bedDay: today, ...cal.patch }, today);
@@ -5232,6 +5341,31 @@ export default class App extends React.Component {
   /* カレンダーの予定は「枠」（タイトルだけ）として取り込む。
      - テンプレ（タスク構成つき）があれば自動適用: 枠の時間をタスクに配分して記録
      - 初めてのタイトルは行動待ちの枠として置く（ホームでタップして行動を入れる → テンプレ保存） */
+  /* 同じ名前のまだ空いている枠（今日より先・行動未入力）に、テンプレの行動を時間の割合で入れる。もどり値 { entries, n } */
+  fillFramesWithTemplate(entries, name, tmpl) {
+    if (!tmpl || !Array.isArray(tmpl.tasks) || !tmpl.tasks.length) return { entries, n: 0 };
+    const now = Date.now(), t0 = todayStr();
+    let n = 0;
+    const out = [];
+    entries.forEach(e => {
+      if (!(e.needsSetup && !e.delta && !e.exp && e.plan === name && e.date >= t0 && e.from && e.to && entryEndTs(e) > now)) { out.push(e); return; }
+      let span = Math.round((hmToTsOn(e.date, e.to) - hmToTsOn(e.date, e.from)) / 60000); if (span <= 0) span += 1440; span = Math.max(1, span);
+      const tTotal = tmpl.tasks.reduce((a, t) => a + (t.min || 0), 0) || tmpl.tasks.length * 30;
+      let cur = 0;
+      tmpl.tasks.forEach((task, k) => {
+        const last = k === tmpl.tasks.length - 1;
+        const min = Math.max(1, last ? span - cur : Math.round(span * (task.min || 30) / tTotal));
+        const fh = task.min ? (task.fat * 60 / task.min) : (task.fat || 0);
+        const delta = Math.round(fh * min / 60) || (fh < 0 ? -1 : 1);
+        const ne = { from: this.addHm(e.from, cur), to: this.addHm(e.from, cur + min), title: task.name, act: guessAct(task.name) || tmpl.act || '', mood: '🙂', delta, exp: false, date: e.date, glyph: task.glyph, min, plan: name, _new: true, gid: 'g' + now.toString(36) + n };
+        if (e.srcId) ne.srcId = k === 0 ? e.srcId : e.srcId + '#' + k;
+        if (hmToTsOn(e.date, ne.to) > now) { ne.planned = true; ne.dropped = 0; }
+        cur += min; out.push(ne);
+      });
+      n++;
+    });
+    return { entries: out, n };
+  }
   importEvents(items, days, prefix) {
     if (!Array.isArray(items)) return 0;
     this._lastImportSeen = items.length;
@@ -5254,7 +5388,8 @@ export default class App extends React.Component {
       if (to < from) to = this.addHm(to, 1440); // 0時をまたぐ予定は 25:00 のように
       // 0時〜5時に始まる予定は、前日の夜（24時〜29時）として置く
       if (it.from && from < '05:00') { date = shiftDate(date, -1); from = this.addHm(from, 1440); to = this.addHm(to, 1440); }
-      const tmpl = getTemplate(this.state.templates, title);
+      const tmpl0 = getTemplate(this.state.templates, title);
+      const tmpl = tmpl0 && tmpl0.auto ? tmpl0 : null; // 「同じ名前の予定に自動で入れる」にした予定だけ
       if (tmpl && Array.isArray(tmpl.tasks) && tmpl.tasks.length) {
         // テンプレ自動適用: 枠の時間をテンプレのタスク構成比で配分（日またぎは+24h補正）
         let spanMin = Math.round((hmToTsOn(date, to) - hmToTsOn(date, from)) / 60000);
@@ -5456,7 +5591,10 @@ export default class App extends React.Component {
     const timeMode = st.confirmMode === 'time';
     // 枠（取り込み予定）がある時は「全体の時間(startTime→endTime)」を合計に使う＝その中で分配する
     const overallActive = !!(st.framePlan && st.startTime && st.endTime);
-    const totalMin = (timeMode || overallActive) ? this.timeSpanMin() : (st.searchTotalMin || (scCount * 30) || 30);
+    const totalMin = (timeMode || overallActive) ? this.timeSpanMin() : st.durRange ? this.durSpan(st.durRange) : (st.searchTotalMin || (scCount * 30) || 30);
+    // 所要時間モードの「全体」: 決めていなければ、記録したときに並ぶ時刻（ふつうは いま で終わる）
+    const durFromHm = !timeMode && !overallActive && st.searchStep === 'confirm' ? (st.durRange ? st.durRange.from : this.durDefaultFrom(totalMin)) : null;
+    const durToHm = durFromHm ? (st.durRange ? st.durRange.to : this.addHm(durFromHm, totalMin)) : null;
     const mins = fr0.map(f => Math.max(1, Math.round(f * totalMin)));
     if (mins.length) { const d = totalMin - mins.reduce((a, b) => a + b, 0); mins[mins.length - 1] = Math.max(1, mins[mins.length - 1] + d); }
     // 各行動の分: 時刻モードは range 合計、所要時間モードは配分
@@ -5540,7 +5678,7 @@ export default class App extends React.Component {
     const actBodyOpts = cmpRow(st.actBodyIdx, (i) => this.set({ actBodyIdx: i }));
     const actMindOpts = cmpRow(st.actMindIdx, (i) => this.set({ actMindIdx: i }));
     const actStdGlyph = actCat ? (actCat.glyph || '⭐') : '⭐';
-    const actEstText = actCalc ? `${actCalc.recover ? '−' : '+'}${actCalc.body + actCalc.mind}/h（体${actCalc.body} 心${actCalc.mind}）` : '';
+    const actEstText = this.fatEstText(actCalc);
     /* ---- 検索で見つからない→新しくつくる（コピー式・比較スライダー） ---- */
     const newActCalc = st.newActOpen ? this.newActCalc() : null;
     const newActIsRecoverV = !!(newActCalc && newActCalc.recover);
@@ -5890,6 +6028,9 @@ export default class App extends React.Component {
       overallFromHm: st.startTime, overallToHm: st.endTime,
       onOverallFrom: (hm) => { if (hm) this.set({ startTime: hm }); },
       onOverallTo: (hm) => { if (hm) this.set({ endTime: hm }); },
+      durFromHm, durToHm, durRangeSet: !!st.durRange,
+      onDurFrom: (hm) => this.setDurRange('from', hm), onDurTo: (hm) => this.setDurRange('to', hm),
+      onDurReset: () => this.set({ durRange: null }),
       onOverallStepFromH: (dir) => this.set({ startTime: this.addHm(st.startTime || '9:00', dir * 60) }),
       onOverallStepToH: (dir) => this.set({ endTime: this.addHm(st.endTime || '10:00', dir * 60) }),
       overallSpanText: overallActive ? this.fmtMin(this.timeSpanMin()) : '',
@@ -5940,7 +6081,10 @@ export default class App extends React.Component {
       newActSrcName: newActCalc ? newActCalc.src.name : '',
       newActBodyOpts: newCmpRow(st.newActBodyIdx, (i) => this.set({ newActBodyIdx: i })),
       newActMindOpts: newCmpRow(st.newActMindIdx, (i) => this.set({ newActMindIdx: i })),
-      newActEstText: newActCalc ? `${newActCalc.recover ? '−' : '+'}${newActCalc.body + newActCalc.mind}/h（体${newActCalc.body} 心${newActCalc.mind}）` : '',
+      newActEstText: this.fatEstText(newActCalc),
+      newActSrcFat: this.srcFatText(newActCalc), newActManual: st.newActManual || null,
+      toggleNewActManual: () => this.set({ newActManual: st.newActManual ? null : { b: String(newActCalc ? newActCalc.srcB : 0), m: String(newActCalc ? newActCalc.srcM : 0) } }),
+      setNewActManual: (k, val) => this.set({ newActManual: { ...(st.newActManual || {}), [k]: val } }),
       // ホーム記録の長押しメニュー
       recMenuOpen: !!st.recMenu,
       recMenuTitle: st.recMenu ? st.recMenu.title : '',
@@ -5965,7 +6109,7 @@ export default class App extends React.Component {
       startListRun: () => { const pl = st.pickList; if (pl.items.length) this.startRun(pl.items, (pl.name || '').trim(), true); },
       run: st.run ? (() => { try { return this.runVals(); } catch (e) { console.warn('[kamepace] run', e); return null; } })() : null, isPickScreen: st.screen === 'record' && !st.searchStep && !st.catId, isRun: st.screen === 'run' && !!st.run, goRun: this.goRun, runToggle: this.runToggle, runLap: this.runLap, runSelect: this.runSelect, runMove: this.runMove, runRemove: this.runRemove, runFinish: this.runFinish, runDiscard: this.runDiscard, runRename: this.runRename, setRunAlarm: this.setRunAlarm,
       runAlarm: st.runAlarm, closeRunAlarm: this.closeRunAlarm, runAlarmNext: this.runAlarmNext, setPomo: this.setPomo, pomoNext: this.pomoNext,
-      exitRun: () => this.set({ screen: 'record', runAdd: false }), minimizeRun: () => this.set({ screen: 'home', runAdd: false }), goRunAdd: this.goRunAdd, runAdd: !!st.runAdd && !!st.run,
+      exitRun: () => this.set({ screen: 'record', runAdd: false }), minimizeRun: () => { const back = this._runFrom || 'home'; this._runFrom = null; if (back === 'shaka') { this.set({ runAdd: false }); this.goShaka(); } else this.set({ screen: 'home', runAdd: false }); }, goRunAdd: this.goRunAdd, runAdd: !!st.runAdd && !!st.run,
       pickCats, pickCatId: st.catId,
       // 行動の編集で選べるカテゴリ（まとめて入力・体調は除く。非表示のカテゴリは名前のあとに印）
       pickCatChoices: this.allCats().filter(c => !PICK_REMOVED_CATS.includes(c.id)).map(c => ({ id: c.id, name: c.name, hidden: (st.hiddenCats || []).includes(c.id) })), pickShowHidden: !!st.pickShowHidden, togglePickHidden: () => this.set({ pickShowHidden: !st.pickShowHidden }), pickMem: (this._pickMem = this._pickMem || {}), openCatAdd: this.openCatAdd,
@@ -5985,6 +6129,9 @@ export default class App extends React.Component {
       newCatGlyph: st.newCatGlyph || '⭐', pickCatGlyph: this.pickCatGlyph,
       openCatAdd: this.openCatAdd, closeCatAdd: this.closeCatAdd, onCatName: this.onCatName, addCat: this.addCat,
       actAddOpen: !!st.actAddOpen, actSrcChoices, actBodyOpts, actMindOpts, actEstText, actIsRecover,
+      actSrcFat: this.srcFatText(actCalc), actManual: st.actManual || null,
+      toggleActManual: () => this.set({ actManual: st.actManual ? null : { b: String(actCalc ? actCalc.srcB : 0), m: String(actCalc ? actCalc.srcM : 0) } }),
+      setActManual: (k, val) => this.set({ actManual: { ...(st.actManual || {}), [k]: val } }),
       actGlyph: st.actGlyph, actStdGlyph, pickActGlyph: this.pickActGlyph,
       actSrcName: actCalc ? actCalc.src.name : '', actName: st.actName || '',
       openActAdd: this.openActAdd, closeActAdd: this.closeActAdd, onActName: this.onActName, addAction: this.addAction,
@@ -6002,6 +6149,7 @@ export default class App extends React.Component {
       goHome: this.goHome, goShaka: this.goShaka, goMypage: this.goMypage, goSleep: this.goSleep,
       moodOpen: !!st.moodOpen, openMood: this.openMood, closeMood: this.closeMood, commitMood: this.commitMood,
       recNote: st.recNote || '', setRecNote: (t) => this.set({ recNote: t }),
+      frameAutoName: st.framePlan || '', frameAuto: !!st.frameAuto, toggleFrameAuto: () => this.set({ frameAuto: !st.frameAuto }),
       recTitle: st.recTitle || '', setRecTitle: (t) => this.set({ recTitle: t }), recTitleAuto, recGlyph: scTop ? scTop.glyph : '📝',
       moodNote: st.moodNote || '', onMoodNote: this.onMoodNote,
       moodChoices: MOODS.map(m => ({ id: m.id, glyph: m.glyph, name: m.name, kind: m.kind, axis: m.axis || 'mind', on: st.moodId === m.id, onPick: () => this.pickMood(m.id) })),
@@ -6096,13 +6244,17 @@ export default class App extends React.Component {
       shakaDate: st.dayOffset === 0 ? formatDateShort(todayStr()) : formatDateShort(viewDateStr),
       clockHm: st.clockHm || this.tsToHm(Date.now()), // 大きい時計は常に現在時刻
       // 時計の下に、いまやっている行動を出す（予測バーを開いている間は、スライダーの時刻にやっていた/やっている/やる予定の行動）
+      // 実行中の行動も時計の下に出す（今日だけ。起床／就寝の記録の途中では出さない。予測バーを開いているあいだは、スライダーが始めてから いままでのときだけ）
+      runOnShaka: this._runNow(st) != null,
       predictActs: (this.isShakaView(st) && (st.dayOffset === 0 || st.predictOpen)) ? (() => {
         const T = st.predictOpen ? (st.predictT || Date.now()) : Date.now(); // 予測を開いていなければ「いま」
         // 表示は「予定名 - 絵文字 行動名 開始–終了」。Googleカレンダーなどの予定（枠）に行動を入れたときは、
         // 予定名を頭に付けて1行にまとめ、行動が入った枠そのもの（行動待ちの空枠）は重複するので出さない。
         const all = this._timedToday(viewDateStr);
         const planHasActs = new Set(all.filter(x => x.e.plan && x.e.plan !== x.e.title && !x.e.needsSetup).map(x => x.e.plan));
+        const rn = this._runNow(st); // 同じ名前の予定は、実行中のほうだけ出す
         return all.filter(x => x.a <= T && T < x.b)
+          .filter(x => !rn || normTitle(x.e.title) !== normTitle(rn))
           .filter(x => !(x.e.needsSetup && !x.e.delta && planHasActs.has(x.e.plan)))
           .map(x => ({ plan: (x.e.plan && x.e.plan !== x.e.title) ? x.e.plan : '', glyph: x.e.needsSetup && !x.e.delta ? '📅' : entryGlyph(x.e), title: x.e.title, from: x.e.from, to: x.e.to }));
       })() : [],
