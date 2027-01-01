@@ -243,10 +243,16 @@ export default function Run({ v }) {
       )}
       <div className="nos" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: SHEET_CLOSED + 10 }}>
         {/* いまの行動 */}
-        <RunPager c={c} v={v} />
-        <div style={{ position: 'relative', padding: '0 30px' }}>
-          <div style={{ fontSize: 24, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: SUB, marginTop: 2 }}>{c.cat}</div>
+        {!v.coverNav && <RunPager c={c} v={v} />}
+        <div style={{ position: 'relative', padding: v.coverNav ? '0 14px' : '0 30px' }}>
+          {/* サブディスプレイ: 絵は小さくして名前の左へ（時間とボタンが最初から見えるように） */}
+          <div style={v.coverNav ? { display: 'flex', alignItems: 'center', gap: 12, paddingTop: 4 } : null}>
+            {v.coverNav && <div style={{ flex: '0 0 auto', width: RUN_COVER_H }}><RunPager c={c} v={v} small /></div>}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: v.coverNav ? 20 : 24, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: SUB, marginTop: 2 }}>{c.cat}</div>
+            </div>
+          </div>
           {/* 開始・いまの時刻／経過・予定の時間 */}
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 10.5, fontWeight: 700, color: SUB, ...mono }}>
             <span>{c.startAt ? hm(c.startAt) : '—'}</span><span>{bar.none ? '' : hm(bar.endTs)}</span>
@@ -269,13 +275,13 @@ export default function Run({ v }) {
           {/* 必・♡ ｜ ▶ ｜ りれき */}
           <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', margin: '10px 0 22px' }}>{/* 下のポモドーロ・アラームとの間 */}
             {/* 必・♡ は左端、ラップは ▶／⏸ から少し離して左の列の右端に（止めているときは押せない） */}
-            <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 4, paddingRight: 'clamp(8px, 5vw, 20px)' }}>
+            <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 4, paddingRight: v.coverNav ? 6 : 'clamp(8px, 5vw, 20px)' }}>
               <button onClick={() => setPop(pop === 'req' ? null : 'req')} aria-label="生活必須行動" style={chip(!!c.req)}>必</button>
               <button onClick={() => setPop(pop === 'fav' ? null : 'fav')} aria-label="やりたいこと" style={chip(!!c.fav)}><span style={ms(15, c.fav ? '#fff' : INK, true)}>favorite</span></button>
               <span style={{ flex: 1, margin: '0 -2px' }} />
               <button onClick={v.runLap} disabled={!r.running} style={{ flex: '0 0 auto', width: 36, height: 36, borderRadius: '50%', border: 'none', background: '#efece3', color: INK, fontSize: 10, fontWeight: 900, padding: 0, whiteSpace: 'nowrap', fontFamily: 'inherit', opacity: r.running ? 1 : 0.35, cursor: r.running ? 'pointer' : 'default' }}>{c.reps && c.reps.on && !c.pomo ? 'セット' : 'ラップ'}</button>
             </div>
-            <button onClick={v.runToggle} aria-label={r.running ? '一時停止' : '再開'} style={{ width: 60, height: 60, borderRadius: '50%', border: 'none', background: r.running ? INK : LIME, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, boxShadow: '0 6px 16px rgba(27,27,24,.2)' }}>
+            <button onClick={v.runToggle} aria-label={r.running ? '一時停止' : '再開'} style={{ width: v.coverNav ? 52 : 60, height: v.coverNav ? 52 : 60, borderRadius: '50%', border: 'none', background: r.running ? INK : LIME, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, boxShadow: '0 6px 16px rgba(27,27,24,.2)' }}>
               <span style={ms(38, r.running ? '#fff' : LIME_INK, true)}>{r.running ? 'pause' : 'play_arrow'}</span>
             </button>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -467,7 +473,9 @@ function RunDogFull({ c, anchor, desk, onClose }) {
 /* いまの行動の大きな表示: 左＝絵文字／右＝やるきーぬがその行動をしている。左右スワイプ（下の点を押しても）で切りかえ、端末に覚える */
 const RUN_VIEW_KEY = 'kame_run_view';
 const RUN_DOG_H = 220; // 実行中のやるきーぬの高さ（2026-11-21 150→220）
-function RunPager({ c, v }) {
+const RUN_COVER_H = 60; // サブディスプレイのとき（small）
+function RunPager({ c, v, small }) {
+  const H = small ? RUN_COVER_H : RUN_DOG_H;
   const ref = React.useRef(null);
   // PC（机）: やるきーぬのページを見ると、シャカの犬が左へ出ていき、少しあとでここに右から歩いて入ってくる。
   // walk＝'wait'（まだいない）→'in'（入ってくる）→'here'
@@ -498,16 +506,16 @@ function RunPager({ c, v }) {
   React.useEffect(() => { if (!showDog) setFull(false); }, [showDog]);
   const dogStyle = !desk ? null : { transform: walk === 'wait' ? 'translateX(110%)' : 'translateX(0)', transition: walk === 'in' ? 'transform 1.7s linear' : 'none' };
   return (
-    <div style={{ padding: '6px 0 0' }}>
+    <div style={{ padding: small ? 0 : '6px 0 0' }}>
       <div ref={ref} onScroll={onScroll} className="run-pager">
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: RUN_DOG_H }}><Emo e={c.glyph} size={150} /></div>
-        <div style={{ position: 'relative', height: RUN_DOG_H, boxSizing: 'border-box', overflow: 'hidden' }}>
-          {seen && !full && <div style={dogStyle}><RunDog c={c} height={RUN_DOG_H} walkIn={desk && walk !== 'here'} /></div>}
-          {showDog && !full && <button onClick={() => setFull(true)} aria-label="大きく表示" className="run-dog-full-btn"><span style={ms(20, SUB)}>open_in_full</span></button>}
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: H }}><Emo e={c.glyph} size={small ? 54 : 150} /></div>
+        <div style={{ position: 'relative', height: H, boxSizing: 'border-box', overflow: 'hidden' }}>
+          {seen && !full && <div style={dogStyle}><RunDog c={c} height={H} walkIn={desk && walk !== 'here'} /></div>}
+          {showDog && !full && !small && <button onClick={() => setFull(true)} aria-label="大きく表示" className="run-dog-full-btn"><span style={ms(20, SUB)}>open_in_full</span></button>}
         </div>
       </div>
       {full && <RunDogFull c={c} anchor={ref.current} desk={desk} onClose={() => setFull(false)} />}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 4 }}>
+      <div style={{ display: small ? 'none' : 'flex', justifyContent: 'center', gap: 6, marginTop: 4 }}>
         {[0, 1].map(i => <button key={i} onClick={() => go(i)} aria-label={i ? 'やるきーぬ' : '絵文字'} style={{ width: 7, height: 7, borderRadius: '50%', border: 'none', padding: 0, cursor: 'pointer', background: page === i ? INK : '#d8d5cb' }} />)}
       </div>
     </div>
