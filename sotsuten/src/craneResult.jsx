@@ -16,7 +16,7 @@ const PLACE = ['＠札幌市立大学デザイン学部', '卒業・修了展202
 export const resultText = (n) => (n >= 3 ? 'いっぱいとれたね！' : n === 2 ? 'ふたつもとれたね！' : n === 1 ? 'ひとつとれたね！' : 'つぎはとれるといいね');
 
 const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
-const fonts = () => Promise.all(["900 36px 'Zen Kaku Gothic New'", "700 30px 'Space Mono'"].map((f) => document.fonts.load(f, 'いっぱいとれたねふひつぎはるといね！月日記念写真0:' + PLACE.join('')).catch(() => {})));
+const fonts = () => Promise.all(["900 36px 'Zen Kaku Gothic New'", "400 20px 'Zen Kaku Gothic New'", "400 30px 'Space Mono'"].map((f) => document.fonts.load(f, 'いっぱいとれたねふひつぎはるといね！月日記念写真0:' + PLACE.join('')).catch(() => {})));
 
 /* 取ったものの絵（透過）。絵文字はニットの写真・服は3Dをその場で写す */
 const thumbs = {};
@@ -78,8 +78,8 @@ export async function drawCard(cv, { ids, time, photo = false, place = false, k 
   if (n <= 3) for (let i = 0; i < 3; i++) { if (photo || i >= n) slot(g, ROW.x + i * (150 + ROW.gap + 1), ROW.y, 150, pics[i], i >= n); }
   else if (photo) { const c = n <= 5 ? n : Math.ceil(n / 2), rows = Math.ceil(n / c), q = Math.min((ROW.w - 10 * (c - 1)) / c, (ROW.h - 8 * (rows - 1)) / rows), x0 = ROW.x + (ROW.w - q * c - 10 * (c - 1)) / 2, y0 = ROW.y + (ROW.h - q * rows - 8 * (rows - 1)) / 2; pics.forEach((p, i) => slot(g, x0 + (i % c) * (q + 10), y0 + Math.floor(i / c) * (q + 8), q, p)); }
   // 場所・時刻
-  if (place) { g.textAlign = 'left'; g.fillStyle = INK; g.font = "900 20px 'Zen Kaku Gothic New', sans-serif"; PLACE.forEach((s, i) => g.fillText(s, ROW.x, CY + CH - 119 + i * 27)); }
-  g.textAlign = 'left'; g.fillStyle = INK; g.font = "700 30px 'Space Mono','Zen Kaku Gothic New', monospace"; const dt = `${time.getMonth() + 1}月${time.getDate()}日`, hm = `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`;
+  if (place) { g.textAlign = 'left'; g.fillStyle = INK; g.font = "400 20px 'Zen Kaku Gothic New', sans-serif"; PLACE.forEach((s, i) => g.fillText(s, ROW.x, CY + CH - 119 + i * 27)); }
+  g.textAlign = 'left'; g.fillStyle = INK; g.font = "400 30px 'Space Mono','Zen Kaku Gothic New', monospace"; const dt = `${time.getMonth() + 1}月${time.getDate()}日`, hm = `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`;
   g.fillText(dt, ROW.x, CY + CH - 50); g.fillText(hm, ROW.x + g.measureText(dt).width + 22, CY + CH - 50);
   if (photo && sign) { const sw = 210, sh = sw * sign.height / sign.width; rr(g, CX + CW - 44 - sw - 20, CY + CH - 84, sw + 28, 50, 25); g.fillStyle = LIME; g.fill(); g.drawImage(sign, CX + CW - 44 - sw - 6, CY + CH - 59 - sh / 2, sw, sh); }
 }

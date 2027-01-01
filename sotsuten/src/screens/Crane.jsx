@@ -116,10 +116,10 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       const inkM = mat(INK, { roughness: 0.6 });
       box(HW * 2, 2.2, 0.12, floorM, 0, -1.11, HD + 0.06, false); // 手前の床のふち（この前に緑の板が立つ）
       // 高さ H（天井）で変わるもの: 奥・横のかべ・チラシ・天井・レール。layout(H) で作り直す
-      let tall = null, H = 0, TOP = 0, RAIL = 0, PAD = 0; // PAD: 上のボタンにかくれる高さ（レールとチラシはその下に）
+      let tall = null, H = 0, TOP = 0, RAIL = 0; // レールはいちばん上（戻る・コインのボタンの後ろでよい）
       let carriage = null;
-      const layout = (h, pad) => {
-        H = h; PAD = pad; TOP = H - PAD - 1.5; RAIL = H - PAD - 0.55;
+      const layout = (h) => {
+        H = h; TOP = H - 1.5; RAIL = H - 0.55;
         if (tall) { scene.remove(tall); tall.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
         tall = new THREE.Group(); scene.add(tall);
         const add = (w, hh, d, m, x, y, z, rs = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), m); b.position.set(x, y, z); b.receiveShadow = rs; tall.add(b); return b; };
@@ -366,8 +366,8 @@ export default function Crane({ coins = 0, spend, onBack, onRecord }) {
       const fit = () => {
         const w = wrap.clientWidth || 1, h = wrap.clientHeight || 1;
         renderer.setSize(w, h, false); canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-        const a = w / h, top = (wrap.previousElementSibling || {}).offsetHeight || 0, nh = Math.max(5.4 / (1 - Math.min(0.4, top / h)), FW * 2 / a), pad = nh * top / h;
-        if (Math.abs(nh - H) > 0.01 || Math.abs(pad - PAD) > 0.01) { layout(nh, pad); if (c.state === 'idle' || !c.y) c.y = TOP; }
+        const a = w / h, nh = Math.max(5.4, FW * 2 / a);
+        if (Math.abs(nh - H) > 0.01) { layout(nh); if (c.state === 'idle' || !c.y) c.y = TOP; }
         const vw = H * a, camY = H * 0.97, near = 0.1, k = near / CAM_D;
         camera.position.set(0, camY, FRONT + CAM_D); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld();
         camera.projectionMatrix.makePerspective(-vw / 2 * k, vw / 2 * k, (H - camY) * k, (0 - camY) * k, near, 100);
