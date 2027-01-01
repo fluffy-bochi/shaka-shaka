@@ -265,7 +265,12 @@ export default function Interactive() {
     const kill = (b) => { Matter.World.remove(engine.world, b.body); b.dead = true; b.el.style.transition = 'opacity .15s'; b.el.style.opacity = '0'; setTimeout(() => b.el.remove(), 200); };
     const step = (t) => {
       const dt = s.last ? Math.min(50, t - s.last) : 16; s.last = t; s.acc += dt;
-      dogCtl.pause(frozenRef.current); // 記録中はぼかした後ろの犬は動かさない（記録画面の犬だけ動く）
+      // タイムライン・本棚・クレーンのあいだは、ゲージは見えないので全部止める（犬の3Dも。なでる ♥ も出なくなる）
+      const away = tabRef.current !== 'gauge' && tabRef.current !== 'record';
+      if (away) s.backAt = 0; else if (!s.backAt) s.backAt = t;
+      dogCtl.pause(away || (frozenRef.current && t - s.backAt > 300)); // もどってすぐ記録を開いたときは、後ろの犬を1回かいてから止める
+      if (away) { s.acc = 0; s.raf = requestAnimationFrame(step); return; }
+      // 記録中はぼかした後ろの犬は動かさない（記録画面の犬だけ動く）
       if (frozenRef.current) { s.acc = 0; moveDog(); s.raf = requestAnimationFrame(step); return; } // 記録画面のあいだはゲージを止めておく（後ろにぼかして見せるだけ）
       while (s.acc >= 1000 / 60) { for (let k = 0; k < SUBSTEPS; k++) Matter.Engine.update(engine, 1000 / 60 / SUBSTEPS); s.acc -= 1000 / 60; } // 刻みを細かくして積み重ねを安定させる
       // 回復: プラスに当たったら両方消える
@@ -478,7 +483,7 @@ export default function Interactive() {
   const zoom = pc ? bw / IPAD_CSS_W : 1;
   const stage = (style) => (
     <div style={{ position: 'relative', overflow: 'hidden', background: '#f7f4ec', ...style }}>
-      <div ref={boxRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
+      <div ref={boxRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden', ...(tab === 'gauge' || tab === 'record' ? {} : { visibility: 'hidden', opacity: 0 }) /* ほかの画面の後ろには出さない */ }} />
       {(tab === 'gauge' || tab === 'record') && (
         <div style={{ position: 'absolute', left: 0, top: 0, width: pc ? bw / zoom : '100%', zoom, zIndex: 1, pointerEvents: 'none', textAlign: 'center' }}>
           <div style={{ display: 'inline-block', marginTop: 20, background: 'rgba(255,255,255,.85)', borderRadius: 999, padding: '9px 23px', fontFamily: "'Space Mono',monospace", fontSize: 19, fontWeight: 700 }}>{formatDateShort(today)}</div>
@@ -564,7 +569,7 @@ export default function Interactive() {
   const navLabel = Math.round(Math.max(10, Math.min(22, footH * (pc ? 0.09 : 0.2))));
   const footer = tab === 'crane' ? (
     <div style={{ flex: `0 0 ${footH}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: navLabel * 1.4, background: '#fffff8', fontSize: navLabel * 1.25, fontWeight: 800, color: '#55554e', ...(pc ? {} : { flex: '0 0 auto', height: footH, paddingBottom: safe ? 'env(safe-area-inset-bottom)' : 0 }) }}>
-      {[['🕹️', 'スティック', 'うごかす'], ['🟢', '決定', 'おとす（コイン1枚）']].map(([ic, k, t]) => (
+      {[['🕹️', 'スティック', 'うごかす'], ['🔴', '決定', 'おとす（コイン1枚）']].map(([ic, k, t]) => (
         <span key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap' }}><span style={{ fontSize: '1.3em' }}>{ic}</span><b style={{ color: '#1b1b18' }}>{k}</b>{t}</span>
       ))}
     </div>
